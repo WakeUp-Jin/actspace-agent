@@ -1,0 +1,55 @@
+name: 测试稳定性
+on:
+  schedule:
+    - cron: '17 3 * * 4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stability-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        timezone: [UTC, America/Los_Angeles]
+    env:
+      TZ: ${{ matrix.timezone }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - uses: ./.github/actions/install-ripgrep
+      - name: Build
+        id: build
+        run: |
+          pnpm build:deps
+          pnpm --filter @actspace/desktop build:electron
+      - name: 全量检查
+        run: pnpm test
+      - name: 重复验证冷加载、历史和长临时路径
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          status=0
+          pnpm test:stability space-coordinator-followup.test.tsx --tz "$TZ" || status=1
+          pnpm test:stability evolution-history.test.ts --tz "$TZ" || status=1
+          long="$RUNNER_TEMP/long-socket-test-directory-to-exercise-the-automatic-Unix-socket-path-length-fallback"
+          mkdir -p "$long"
+          TMPDIR="$long" pnpm test:stability @actspace/local-entrance --tz "$TZ" || status=1
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: stability-${{ strategy.job-index }}
+          path: |
+            logs/test/last/timings.txt
+            logs/test/stability/*/summary.json
+          retention-days: 7
+          if-no-files-found: warn

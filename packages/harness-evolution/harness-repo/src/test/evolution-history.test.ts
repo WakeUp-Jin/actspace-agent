@@ -6,7 +6,7 @@ import { readEdit, readReview, startEdit, writeReview, type StartEditInput } fro
 import { evolutionHistory } from "../evolution-history.js";
 import { runGit } from "../git.js";
 import { discardEdit, history, mergeEdit } from "../merge.js";
-import { harnessPaths } from "../repo.js";
+import { harnessPaths, MAIN_BRANCH } from "../repo.js";
 import { commitWorktree } from "../submit.js";
 import { cleanTempDirs, tempDir } from "./fixtures.js";
 
@@ -60,11 +60,18 @@ describe("passive edits in the repository", () => {
     await discardEdit(dataRoot, worse, "评估变差", { result: "已放弃" });
     const mine = await start(dataRoot, "mine");
     await discardEdit(dataRoot, mine, "不要了");
-    for (let index = 0; index < 25; index++) await runGit(repo, ["commit", "--allow-empty", "-m", `手改 ${index}`]);
+    // 一次写入 25 个真实空提交，避免在高负载下为分页数据连续启动 25 次 Git。
+    const ref = `refs/heads/${MAIN_BRANCH}`;
+    const input = Array.from({ length: 25 }, (_, i) => [
+      `commit ${ref}`, `committer Test <test@example.com> ${1700000000 + i} +0000`,
+      "data <<END", `手改 ${i}`, "END", ...(i === 0 ? [`from ${ref}^0`] : []), "",
+    ].join("\n")).join("\n");
+    await runGit(repo, ["fast-import", "--quiet"], { input });
 
     expect((await history(dataRoot)).commits).toHaveLength(20);
-    expect((await history(dataRoot, "all")).commits).toHaveLength(26);
-    const byName = Object.fromEntries((await history(dataRoot, "all")).archived.map(item => [item.name, item.detail]));
+    const all = await history(dataRoot, "all");
+    expect(all.commits).toHaveLength(26);
+    const byName = Object.fromEntries(all.archived.map(item => [item.name, item.detail]));
     expect(byName["rejected-one"]).toMatchObject({ purpose: "目的 rejected-one", trigger: "Harness 工程师", result: "已拒绝", userReason: "不想要 这个：换一个" });
     expect(byName["worse-one"]).toMatchObject({ trigger: "Harness 工程师", result: "已放弃" });
     expect(byName["mine"]).toMatchObject({ session: "session-1" });
