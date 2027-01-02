@@ -48,7 +48,8 @@ export function changedFiles(repoRoot, base) {
   const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const mergeBase = git("merge-base", "HEAD", base).trim();
   // -z 让 Git 按原名输出中文路径，避免 core.quotePath 使预检和改动测试漏掉包。
-  const names = git("diff", "--name-only", "-z", mergeBase) + git("ls-files", "-z", "--others", "--exclude-standard");
+  // 和 ci.yml 一样保留改名前的路径，代码移进 docs/ 也要验证原包。
+  const names = git("diff", "--name-only", "--no-renames", "-z", mergeBase) + git("ls-files", "-z", "--others", "--exclude-standard");
   return { mergeBase, files: [...new Set(names.split("\0").filter(Boolean))].sort() };
 }
 

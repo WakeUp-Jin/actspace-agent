@@ -72,6 +72,7 @@ test("删掉的测试会被点名：整个文件、少了的用例；挪了位�
     git("init", "--quiet");
     git("config", "core.quotePath", "true");
     write("docs/某项 设计.md", "old");
+    write("apps/top/src/move.ts", "export const name = 1;");
     write(`${dir}/gone.test.ts`, 'it("a", () => {});');
     write(`${dir}/fewer.test.ts`, 'it("stays", () => {});\nit("dropped", () => {});');
     write(`${dir}/moved.test.ts`, 'it("moved", () => {});');
@@ -84,9 +85,10 @@ test("删掉的测试会被点名：整个文件、少了的用例；挪了位�
     write("packages/a/leaf/tests/moved.test.ts", 'it("moved", () => {});');
     write(`${dir}/new.test.ts`, 'it("new", () => {});');
     const files = [`${dir}/fewer.test.ts`, `${dir}/gone.test.ts`, `${dir}/moved.test.ts`, `${dir}/new.test.ts`, "packages/a/leaf/tests/moved.test.ts"];
+    git("mv", "apps/top/src/move.ts", "docs/move.md");
     write("docs/某项 设计.md", "new");
     write("apps/top/src/会话.ts", "export {}");
-    assert.deepEqual(changedFiles(root, base).files, [...files, "docs/某项 设计.md", "apps/top/src/会话.ts"].sort());
+    assert.deepEqual(changedFiles(root, base).files, [...files, "docs/某项 设计.md", "apps/top/src/会话.ts", "apps/top/src/move.ts", "docs/move.md"].sort());
     const removed = removedTests(root, base, files);
     assert.deepEqual(removed, [{ file: `${dir}/fewer.test.ts`, cases: ["dropped"] }, { file: `${dir}/gone.test.ts`, cases: null }]);
     const plan = changedPlan({ workspace, testScripts, scriptTests, files, removed });
