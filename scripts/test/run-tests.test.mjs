@@ -65,7 +65,15 @@ test("全量：通过的单元不出声，失败的单元给摘录、重跑命�
   const root = fakeRepo();
   try {
     const lines = [];
-    assert.equal(await main([], { root, log: (line) => lines.push(line) }), 1);
+    const early = [];
+    assert.equal(await main([], { root, log: (line) => {
+      lines.push(line);
+      // 脚本阶段结束才会启动包测试。用文件判断先后，无需依赖机器快慢。
+      if (!existsSync(join(root, "logs/test/last/fake-one.log"))) early.push(line);
+    } }), 1);
+    assert.match(early.join("\n"), /重跑：node bad\.mjs/);
+    assert.match(early.join("\n"), /the reason/);
+    assert.equal(lines.filter(line => line.includes("重跑：node bad.mjs")).length, 1);
     const output = lines.join("\n");
     assert.equal(output.includes("passing unit noise"), false);
     assert.match(output, /✗ node bad\.mjs（退出码 3，/);
