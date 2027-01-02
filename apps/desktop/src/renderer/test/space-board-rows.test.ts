@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildBoardTree, type BoardTask } from "@actspace/shared";
 import { boardTreeOf, taskPathText } from "../components/space/model/board-tree";
 import {
-  BOARD_CHILD_PAGE, BOARD_ROOT, INITIAL_BOARD_VIEW, boardFilterOf, boardRows, revealBoardTask, showMoreBoardRows, toggleBoardGroup, type BoardRow, type BoardView,
+  BOARD_CHILD_PAGE, BOARD_EXPAND_ALL_MAX, BOARD_ROOT, INITIAL_BOARD_VIEW, boardFilterOf, boardRows, boardSections, revealBoardTask, showMoreBoardRows, toggleBoardGroup,
+  type BoardRow, type BoardView,
 } from "../components/space/panel/board-rows";
 import { makeTask } from "./space-panel-fixtures";
 
@@ -86,13 +87,29 @@ describe("boardRows", () => {
     expect(sketch(boardRows(tree, toggleBoardGroup(ALL, "T1", false)))).toEqual(["▸ T1 in-progress", "· T10 assigned", "· T11 done", "· T12 cancelled"]);
   });
 
-  it("only the blocked: the groups on the way are open without being clicked", () => {
-    const view = { ...INITIAL_BOARD_VIEW, blockedOnly: true };
+  it("only one status: the groups on the way are open without being clicked", () => {
+    const view: BoardView = { ...INITIAL_BOARD_VIEW, status: "blocked" };
     expect(boardFilterOf(view, tree)).toBe("blocked");
     expect(sketch(boardRows(tree, view))).toEqual(["▾ T1 in-progress", "  ▾ T2 in-progress", "    · T5 blocked"]);
-    // Nothing is blocked any more: the switch no longer counts, the list falls back to the other filter.
+    // Nothing is blocked any more: the choice no longer counts, the list falls back to the other filter.
     const calm = buildBoardTree(TASKS.map((task) => (task.id === "T5" ? { ...task, status: "in-progress" as const } : task)));
     expect(boardFilterOf(view, calm)).toBe("unfinished");
+  });
+
+  it("only the done: finished tasks and the groups holding them, whatever the unfinished switch says", () => {
+    expect(sketch(boardRows(tree, { ...INITIAL_BOARD_VIEW, status: "done" }))).toEqual([
+      "▾ T1 in-progress",
+      "  ▾ T2 in-progress",
+      "    · T3 done",
+      "  ▾ T7 done",
+      "    · T8 done",
+      "· T11 done",
+    ]);
+  });
+
+  it("only one status with more tasks than the bound: only the first level opens by itself", () => {
+    const many = [planned("T1"), planned("T2", "T1"), ...Array.from({ length: BOARD_EXPAND_ALL_MAX + 1 }, (_, index) => planned(`T${index + 3}`, "T2"))];
+    expect(sketch(boardRows(buildBoardTree(many), { ...INITIAL_BOARD_VIEW, status: "planned" }))).toEqual(["▾ T1 planned", "  ▸ T2 planned"]);
   });
 
   it("a cancelled task with tasks under it is a group without progress; a task whose children are all cancelled is a plain row again", () => {
@@ -101,6 +118,28 @@ describe("boardRows", () => {
     expect(sketch(rows)).toEqual(["▾ T1 cancelled", "  · T2 done", "▾ T3 planned", "  · T4 cancelled"]);
     expect(rows[0]).toMatchObject({ rollup: undefined });
     expect(sketch(boardRows(buildBoardTree(tasks), INITIAL_BOARD_VIEW))).toEqual(["· T3 planned"]);
+  });
+});
+
+describe("boardSections", () => {
+  const ids = (rows: readonly BoardRow[]): string[] => rows.map((row) => (row.kind === "more" ? `…${row.parent}` : row.task.id));
+
+  it("cuts the rows at every first-level group; first-level tasks between groups share one headless section", () => {
+    const sections = boardSections(boardRows(tree, toggleBoardGroup(ALL, "T2", true)));
+    expect(sections.map((section) => [section.head?.task.id ?? null, ids(section.rows)])).toEqual([
+      ["T1", ["T2", "T3", "T4", "T5", "T6", "T7", "T9"]],
+      [null, ["T10", "T11", "T12"]],
+    ]);
+    expect(new Set(sections.map((section) => section.key)).size).toBe(sections.length);
+  });
+
+  it("a closed group is a section with nothing under it; the first-level page marker goes with the loose rows", () => {
+    const flat = [planned("T1"), planned("T2", "T1"), ...Array.from({ length: 60 }, (_, index) => planned(`T${index + 3}`))];
+    const sections = boardSections(boardRows(buildBoardTree(flat), toggleBoardGroup(INITIAL_BOARD_VIEW, "T1", false)));
+    expect(sections).toHaveLength(2);
+    expect(sections[0]).toMatchObject({ key: "T1", rows: [] });
+    expect(sections[1]!.head).toBeNull();
+    expect(sections[1]!.rows.at(-1)).toMatchObject({ kind: "more", parent: BOARD_ROOT });
   });
 });
 
@@ -140,8 +179,8 @@ describe("revealBoardTask", () => {
   });
 
   it("turns the filter off when the task, or a group above it, is hidden by it", () => {
-    const view = revealBoardTask(tree, { ...INITIAL_BOARD_VIEW, blockedOnly: true }, "T8");
-    expect(view).toMatchObject({ unfinishedOnly: false, blockedOnly: false });
+    const view = revealBoardTask(tree, { ...INITIAL_BOARD_VIEW, status: "blocked" }, "T8");
+    expect(view).toMatchObject({ unfinishedOnly: false, status: null });
     expect(sketch(boardRows(tree, view))).toContain("    · T8 done");
   });
 
