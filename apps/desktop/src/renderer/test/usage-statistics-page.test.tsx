@@ -109,6 +109,32 @@ describe("使用统计", () => {
     expect(gapNote({ ...data, summary: { ...data.summary, unknownTokenRequestCounts: { ...known, cacheWrite: 3 } }, costSummary: { ...data.costSummary!, unknownCostRequestCount: 0 } })).toBeNull();
   });
 
+  it("请求费用按钮名称包含可见金额、估算状态和明细用途", () => {
+    const row = data.rows.find(item => item.costProvenance?.pricingSnapshot && item.costAmount != null)!;
+    const provenance = row.costProvenance!;
+    const rows: UsageActivityRow[] = [
+      { ...row, costAmount: 0.000001 },
+      { ...row, activityId: "median", costAmount: 0.086, costProvenance: { ...provenance, pricingSnapshot: { ...provenance.pricingSnapshot!, strategy: "catalog-median" } } },
+      { ...row, activityId: "reported", costAmount: 0.003, costProvenance: { ...provenance, basis: "provider-reported", pricingSnapshot: null } },
+    ];
+    render(<UsageStatisticsPage activitySnapshot={{ ...data, rows }} />);
+    const table = within(screen.getByRole("table", { name: "请求明细" }));
+    for (const visible of ["估算 <$0.001", "低置信估算 $0.086", "$0.003"]) {
+      expect(table.getByText(visible).closest("button")).toHaveAccessibleName(`${visible} 费用明细`);
+    }
+  });
+
+  it("模型费用按钮名称包含可见合计、含估算状态和明细用途", () => {
+    const models = data.aggregates!.models.slice(0, 2).map((model, index) => ({
+      ...model, costSummary: { ...model.costSummary, costUsd: index + 1, estimatedRequestCount: index },
+    }));
+    render(<UsageStatisticsPage activitySnapshot={{ ...data, aggregates: { ...data.aggregates!, models } }} settingsV4={prefs({ activeTab: "models" })} />);
+    const table = within(screen.getByRole("table", { name: "模型" }));
+    for (const visible of ["$1.00", "$2.00 含估算"]) {
+      expect(table.getByText(visible).closest("button")).toHaveAccessibleName(`${visible} 费用明细`);
+    }
+  });
+
   it("标出汇总和明细的估算，极小金额保留正值，历史来源不冒充实付", () => {
     const row = { ...data.rows[0], status: "success" as const, costAmount: 0.000001, costCurrency: "USD" as const, costProvenance: { version: 1 as const, basis: "estimated" as const, reason: null, pricingSnapshot: null } };
     const running = { ...row, activityId: "pending", status: "running" as const, costAmount: null, costProvenance: undefined };

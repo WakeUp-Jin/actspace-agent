@@ -370,7 +370,8 @@ const REQUEST_COLUMNS: TableColumn<UsageActivityRow>[] = [
     const detail = costDetail(row);
     if (detail) {
       const label = row.costProvenance?.pricingSnapshot?.strategy === "catalog-median" ? "低置信估算 " : row.costProvenance?.basis === "estimated" ? "估算 " : "";
-      return <HoverValue label="费用明细" detail={detail}>{label}{fmtUsd(row.costAmount, true)}</HoverValue>;
+      const value = `${label}${fmtUsd(row.costAmount, true)}`;
+      return <HoverValue label={`${value} 费用明细`} detail={detail}>{value}</HoverValue>;
     }
     if (row.status === "running") return faint("待返回");
     return row.costProvenance?.reason === "model-price-unavailable" && row.tokens.totalTokens != null
@@ -391,7 +392,9 @@ const MODEL_COLUMNS: TableColumn<ModelRow>[] = [
   { key: "speed", label: "速度", align: "right", render: (row) => { const speed = modelSpeed(row); return speed == null ? DASH : `${Math.round(speed)} tok/s`; }, sortValue: modelSpeed },
   { key: "cost", label: "费用", align: "right", render: (row) => {
     const detail = modelCostDetail(row);
-    return detail ? <HoverValue label="费用明细" detail={detail}>{costTotal(row.costSummary)}</HoverValue> : faint("费用未知");
+    if (!detail) return faint("费用未知");
+    const value = costTotal(row.costSummary);
+    return <HoverValue label={`${value} 费用明细`} detail={detail}>{value}</HoverValue>;
   }, sortValue: (row) => (row.costSummary.knownCostRequestCount ? row.costSummary.costUsd : null) },
 ];
 
