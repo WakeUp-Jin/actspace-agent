@@ -13,6 +13,16 @@
   height: 0;
 }
 
+/* Electron 计算 no-drag 矩形时不裁切溢出的标签。横向滚动时只登记可见滚动区，
+ * 覆盖标签和关闭按钮各自的 utility，避免离屏部分占用邻栏空白。 */
+.chrome-tab-overflow {
+  -webkit-app-region: no-drag;
+}
+
+.chrome-tab-overflow * {
+  -webkit-app-region: initial !important;
+}
+
 .window-chrome-bar button {
   border: 0;
   background: none;

@@ -243,7 +243,7 @@ export function RightPanelTabStrip({
     <div className={RIGHT_TABS_CLASS} role="group" aria-label="面板操作">
       {/* 标签和关闭按钮在视觉上交错排列。读屏时只有切换按钮属于 tablist。 */}
       {items.length > 0 ? <div className="sr-only" role="tablist" aria-label={label} aria-owns={tabIds.join(" ")} /> : null}
-      <div ref={scrollRef} data-tab-scroller="" className={RIGHT_TAB_SCROLL_CLASS} onScroll={syncClipped}>
+      <div ref={scrollRef} data-tab-scroller="" className={cn(RIGHT_TAB_SCROLL_CLASS, overflow && "chrome-tab-overflow")} onScroll={syncClipped}>
         {items.length === 0 ? (
           <span className={RIGHT_PANEL_EMPTY_TITLE_CLASS} data-empty-title="" tabIndex={-1}>{emptyTitle}</span>
         ) : null}
