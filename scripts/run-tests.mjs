@@ -5,7 +5,7 @@
 //   加 --list 只列出会跑什么；加 --verbose 原样输出（只用于全量）
 //   pnpm test:coverage [包名|包目录|测试文件]…   带着覆盖率跑 Vitest 包的测试，只出报告（logs/coverage/）；加 --html 再出逐行的网页报告
 // 默认精简输出：每个单元的完整输出和各单元的耗时（timings.txt）写进 logs/test/last/，终端只留失败的摘录和汇总。
-// 一个单元失败不拦别的单元，最后一起报，有失败就以 1 退出。
+// 单元失败时立即输出详情，其他单元继续跑，最后汇总。有失败就以 1 退出。
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -143,7 +143,9 @@ async function runUnits(units, { root, logDir, cpus, platform, log }) {
       settled = true;
       running.delete(unit);
       closeSync(output);
-      results.push({ unit, ok, detail, logFile, seconds: Math.round((Date.now() - unitStarted) / 1000) });
+      const result = { unit, ok, detail, logFile, seconds: Math.round((Date.now() - unitStarted) / 1000) };
+      results.push(result);
+      if (!ok) reportFailure(result, root, log);
       done();
     };
     child.on("error", (error) => finish(false, error.message));
@@ -164,6 +166,13 @@ async function runUnits(units, { root, logDir, cpus, platform, log }) {
   return { results, seconds: elapsed() };
 }
 
+function reportFailure({ unit, detail, logFile, seconds: unitSeconds }, root, log) {
+  log(`\n✗ ${unit.label}（${detail}，${unitSeconds} s）`);
+  log(`  重跑：${unit.rerun}`);
+  log(`  完整输出：${relative(root, logFile).replaceAll("\\", "/")}`);
+  for (const line of excerpt(readFileSync(logFile, "utf8"))) log(`  | ${line}`);
+}
+
 function report({ results, seconds }, { root, logDir, log }) {
   // 各单元用了多久，慢的在前：查测试慢在哪时看这个文件，不用重跑。
   writeFileSync(join(logDir, "timings.txt"), results.toSorted((a, b) => b.seconds - a.seconds).map((result) => `${result.seconds} s\t${result.unit.label}\n`).join(""));
@@ -172,12 +181,6 @@ function report({ results, seconds }, { root, logDir, log }) {
   if (failed.length === 0) {
     log(`测试通过：${results.length} 个单元，用时 ${duration(seconds)}。完整输出在 ${logs}/`);
     return 0;
-  }
-  for (const { unit, detail, logFile, seconds: unitSeconds } of failed) {
-    log(`\n✗ ${unit.label}（${detail}，${unitSeconds} s）`);
-    log(`  重跑：${unit.rerun}`);
-    log(`  完整输出：${relative(root, logFile).replaceAll("\\", "/")}`);
-    for (const line of excerpt(readFileSync(logFile, "utf8"))) log(`  | ${line}`);
   }
   log(`\n测试失败：${failed.length} 个单元没过（共 ${results.length} 个，用时 ${duration(seconds)}）：${failed.map((result) => result.unit.label).join("、")}`);
   return 1;

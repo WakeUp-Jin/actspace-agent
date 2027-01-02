@@ -130,10 +130,14 @@ jobs:
         run: pnpm typecheck
 
   test-process:
-    name: 仓库脚本与进程级测试
+    name: 仓库脚本与进程级测试 (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,12 +156,13 @@ jobs:
         run: pnpm --filter @actspace/desktop build:electron
 
       - name: Test release CI gate
+        if: matrix.shard == 1
         run: ruby scripts/test/desktop-release-ci.test.rb
 
       # run-with-clean-tmp 给测试一个空的临时目录，跑完后里面不该剩东西：测试要删掉自己建的临时目录。
       # 包测试和桌面端测试的 Test 步骤也经过它。
       - name: Test
-        run: node scripts/run-with-clean-tmp.mjs pnpm test:scripts
+        run: node scripts/run-with-clean-tmp.mjs pnpm test:scripts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   test-packages:
     name: 包测试 (${{ matrix.shard }}/2)
