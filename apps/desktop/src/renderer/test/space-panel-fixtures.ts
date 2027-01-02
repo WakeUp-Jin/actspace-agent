@@ -1,11 +1,18 @@
 import type {
   BoardNotice, BoardSnapshot, BoardTask, MemberStatus, SpaceDetail, SpaceLibraryEntry, SpaceMemberView, SpaceMessageIndexEntry, SpaceParty,
 } from "@actspace/shared";
+import { vi } from "vitest";
+import type { MessageQueueRuntime } from "../components/composer/use-message-queue";
+import { createTaskQueueStore } from "../session/task-queue";
 import { createSpaceStore, type Part, type SpaceModel } from "../components/space/model/space-store";
 
 export const SPACE_ID = "spc_test";
 export const NOW = Date.parse("2026-12-04T10:00:00.000Z");
 export const iso = (minutesAgo: number): string => new Date(NOW - minutesAgo * 60_000).toISOString();
+
+export function makeSpaceQueue(): MessageQueueRuntime {
+  return { tasks: createTaskQueueStore(), command: vi.fn(async () => true), refresh: vi.fn(), onCommandFailed: vi.fn() };
+}
 
 export function makeMember(agentId: string, over: Partial<SpaceMemberView> = {}): SpaceMemberView {
   return {

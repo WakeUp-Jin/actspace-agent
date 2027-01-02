@@ -9,6 +9,8 @@ import { PlainBashRowContext } from "../../messages/BashRunBlock";
 import { ReplyStreamingContext, WritingReplyContext } from "../../messages/reply-streaming-context";
 import { ToolActivityGroup } from "../../messages/ToolActivityGroup";
 import { TurnTail } from "../../turn-tail/TurnTail";
+import { Button } from "../../ui/Button";
+import type { useRestoreSpacePrompt } from "./use-restore-space-prompt";
 import { cn } from "../../ui/cn";
 import { ErrorBoundary, RenderFailure } from "../../ui/ErrorBoundary";
 import { DispatchGroup } from "../blocks/DispatchGroup";
@@ -39,6 +41,7 @@ export type StreamContext = {
   /** 会话里发出时的原文：流水 id → 正文。 */
   readonly sent: ReadonlyMap<string, string>;
   readonly openers: ReturnType<typeof useSpaceOpeners>;
+  readonly restorePrompt?: ReturnType<typeof useRestoreSpacePrompt>;
   readonly retryReply: (eventId: string) => void;
 };
 
@@ -138,7 +141,24 @@ function renderItem(item: Exclude<Item, MessageItem>, context: StreamContext): R
   };
   switch (item.kind) {
     case "divider": return <TimeDivider at={item.at} />;
-    case "prompt": return <TurnPrompt turn={item.turn} editable={false} onOpenAttachmentPreview={openers.openAttachment} sessionId={context.sessionId} onOpenSubagent={openers.openSubagent} />;
+    case "prompt": {
+      const prompt = <TurnPrompt turn={item.turn} editable={false} onOpenAttachmentPreview={openers.openAttachment} sessionId={context.sessionId} onOpenSubagent={openers.openSubagent} />;
+      const { user } = item.turn;
+      const action = context.restorePrompt;
+      if (!action || !user || user.sourceSeq === undefined) return prompt;
+      return (
+        <div className="min-w-0">
+          {prompt}
+          <div className="-mt-3 flex justify-end">
+            <Button variant="ghost" size="xs" disabled={action.loadingId !== null} busy={action.loadingId === user.id}
+              onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
+              onClick={() => void action.restore(user)}>
+              放回输入框
+            </Button>
+          </div>
+        </div>
+      );
+    }
     case "report": return <Report item={item} context={context} />;
     case "tail": return <TurnTail turnId={item.turnId} messages={item.turn.messages} sessionId={context.sessionId} workspaceRoot={context.workspaceRoot} />;
     case "traffic": return traffic(item);

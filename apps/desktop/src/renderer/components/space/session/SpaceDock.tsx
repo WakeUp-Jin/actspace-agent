@@ -72,6 +72,7 @@ export const SpaceDock = memo(function SpaceDock({ spaceId, tabKey, sessionId, r
 
   const drafts = useSessionDrafts(localStore, sessionId);
   const draftRestore = useSessionLocalState(localStore, sessionId, selectDraft);
+  const annotationDraft = useSessionLocalState(localStore, sessionId, state => state.annotationDraft);
   const selectedSkills = useSessionLocalState(localStore, sessionId, selectSkills) ?? NO_SKILLS;
   const onSelectedSkillsChange = useCallback((skills: string[]) => {
     localStore.update(sessionId, (state) => ({ ...state, composer: { mode: state.composer?.mode ?? mode, selectedSkills: skills } }));
@@ -201,6 +202,8 @@ export const SpaceDock = memo(function SpaceDock({ spaceId, tabKey, sessionId, r
         selectedSkills={selectedSkills}
         onSelectedSkillsChange={onSelectedSkillsChange}
         selectedWorkspaceRoot={workspaceRoot}
+        responseAnnotations={annotationDraft}
+        onResponseAnnotationsChange={items => drafts.writeAnnotationDraft(sessionId, items)}
         draftRestore={draftRestore}
         {...drafts}
         inputHistory={inputHistory}

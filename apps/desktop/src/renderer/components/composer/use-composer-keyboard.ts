@@ -99,19 +99,19 @@ export function useComposerKeyboard<Result>({
       return;
     }
     if (event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    // 按住 Enter 激活「放回输入框」时，后续重复按键会落到刚获焦的输入框。
+    if (event.repeat) return;
     if (slash.open && slash.active) {
-      event.preventDefault();
       slash.select(slash.active);
       return;
     }
-    event.preventDefault();
     if (onEmptyEnter) {
-      // 按住不放的重复按键、带修饰键的 Enter 不算；没有内容，也没有可发送的。
-      if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) onEmptyEnter();
+      if (!event.metaKey && !event.ctrlKey && !event.altKey) onEmptyEnter();
       return;
     }
     if (onCtrlEnter && event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (!event.repeat) onCtrlEnter();
+      onCtrlEnter();
       return;
     }
     onSend();
