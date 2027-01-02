@@ -108,7 +108,8 @@ describe("local entrance", () => {
     await expect(stat(dirname(address))).rejects.toThrow();
   });
   it.skipIf(process.platform === "win32")("keeps the Host loading when the entrance cannot start: the service exists, commands cannot connect", async () => {
-    const root = await mkdtemp(join(tmpdir(), "ee-down-"));
+    // 必须命中 run/ 下的 socket。长 TMPDIR 会让服务改走备用地址，绕开下方的故障。
+    const root = await mkdtemp("/tmp/ee-down-");
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     // 数据目录的 run 是一个文件：建不出套接字目录。
     await writeFile(join(root, "run"), "not a directory");
@@ -127,7 +128,7 @@ describe("local entrance", () => {
     for (const close of disposers) await close();
   });
   it.skipIf(process.platform === "win32")("does not listen or create run/ in an ephemeral run: the service exists, commands cannot connect", async () => {
-    const root = await mkdtemp(join(tmpdir(), "ee-ephemeral-"));
+    const root = await mkdtemp("/tmp/ee-ephemeral-");
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     let provided: any;
     await apply({ get: (id: string) => id === "context.texts" ? { get: () => "manual" } : { dataRoot: root, ephemeral: true }, provide: (_id: string, value: unknown) => { provided = value; }, effect: (f: () => any) => f() } as never);

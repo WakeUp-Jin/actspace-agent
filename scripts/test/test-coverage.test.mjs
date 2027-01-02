@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -89,4 +89,21 @@ test("点名的报告：每个包列没测到的语句最多的文件，全测�
 
 test("一个包的数字都没拿到时只说这一句", () => {
   assert.deepEqual(coverageReport({ packages: [], missing: ["@fake/one"], detailed: true, logs: "logs/coverage" }), ["没有拿到任何覆盖率数字。Vitest 的输出在 logs/test/last/。"]);
+});
+
+test("覆盖率进程返回真实路径时，经过符号链接打开的包也能得到相对路径", () => {
+  const dir = mkdtempSync(join(tmpdir(), "actspace-coverage-"));
+  try {
+    const pkg = join(dir, "pkg");
+    const alias = join(dir, "alias");
+    mkdirSync(pkg);
+    symlinkSync(pkg, alias, "junction");
+    const entry = numbers([1, 2]);
+    writeFileSync(join(dir, "coverage-summary.json"), JSON.stringify({
+      total: entry, [join(realpathSync(pkg), "src", "a.ts")]: entry,
+    }));
+    assert.equal(readCoverage(dir, alias).files[0].file, "src/a.ts");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -5,7 +5,7 @@
 // 包之间引用的是 dist，所以别的包的测试跑到这个包的代码不算进来；scripts/test 下的进程级测试不用 Vitest，也不算。
 // 数字是「这个包自己的测试测到了多少」，是下限。
 // 按语句算，不按行算：这个仓库常把几条语句写在一行，一行里有一条跑到，这一行就算测到了，按行算会偏高。
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /** 终端上最多列这么多行，完整的表在 summary.txt 里。 */
@@ -35,11 +35,13 @@ export function coverageArgs(reportDir, html = false) {
 export function readCoverage(reportDir, packageDir) {
   const file = join(reportDir, "coverage-summary.json");
   if (!existsSync(file)) return null;
+  // Vitest 子进程用实际工作目录生成文件名，macOS 的 /var 和 /private/var 指向同一位置。
+  const base = existsSync(packageDir) ? realpathSync(packageDir) : packageDir;
   const { total, ...files } = JSON.parse(readFileSync(file, "utf8"));
   const pick = (entry) => Object.fromEntries(METRICS.map((metric) => [metric, { covered: entry[metric].covered, total: entry[metric].total }]));
   return {
     ...pick(total),
-    files: Object.entries(files).map(([path, entry]) => ({ file: relative(packageDir, path).replaceAll("\\", "/"), ...pick(entry) })),
+    files: Object.entries(files).map(([path, entry]) => ({ file: relative(base, path).replaceAll("\\", "/"), ...pick(entry) })),
   };
 }
 

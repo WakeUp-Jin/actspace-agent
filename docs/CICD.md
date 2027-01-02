@@ -24,6 +24,7 @@
 | `codeql.yml` | `push: main`、`pull_request`（均忽略纯文档路径和 issue 模板）、每周一定时、手动 | CodeQL `javascript-typescript` 与 `actions` 两种语言，`security-and-quality` 查询集，忽略范围在 `.github/codeql/codeql-config.yml`。不要在仓库设置里同时开启 CodeQL default setup。本地复现用 [CodeQL CLI](https://github.com/github/codeql-action/releases) 带 `--codescanning-config=.github/codeql/codeql-config.yml` 建库再 `database analyze`。 |
 | `release.yml` | 本仓库 main push CI 成功、推送 `v*` 标签、手动、改动打包相关文件的 PR | 合并后自动发布未打标签的桌面版本。四档验收通过后直接公开，带后缀的版本标为 Pre-release。PR 和空标签手动运行仅演练。 |
 | `site-pages.yml` | 手动 | GitHub Pages 备用部署，不随 `main` 自动发布。 |
+| `test-stability.yml` | 每周四、手动 | UTC 和洛杉矶两个时区独立跑全量测试，再用 `pnpm test:stability` 复测重点用例。保留七天的耗时与复测摘要，不修改 PR 检查。 |
 | `coverage.yml` | 每周一定时、手动、`pull_request` 改到这个文件或 `scripts/test-coverage.mjs` 时 | 各包的测试带着覆盖率跑一遍（`pnpm test:coverage`）。只出报告，不设门槛，不是必需检查；有用例没过只提醒，报告出不来才失败。跑一次占一个 runner 半小时以上。 |
 
 官网由 Netlify 构建发布，不走 Actions，见「官网部署」。

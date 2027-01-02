@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createEngineDetector, detectEngine, detectEngineCapabilities } from "../index.js";
 
+// Windows 在 --version 返回后仍可能短暂占用刚执行的 .exe。只在清理时有限重试，持续占用仍须报错。
+function removeFixture(root: string) {
+  return rm(root, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 4 : 0 });
+}
+
 async function installFakeEngine(root: string, name: string) {
   if (process.platform === "win32") {
     const command = join(root, name + ".exe");
@@ -40,7 +45,7 @@ it.each(["claude-code", "codex"] as const)(
         reason: undefined,
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeFixture(root);
     }
   },
 );
@@ -56,7 +61,7 @@ it.runIf(process.platform === "win32")("uses Windows Path and PathExt consistent
     expect(await detect(root, ".EXE")).toEqual({ available: true, command });
     expect(await detect(root, ".COM")).toMatchObject({ available: false });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   }
 });
 
@@ -71,6 +76,6 @@ it.runIf(process.platform === "win32")("skips an unusable Windows command shim a
     const command = await installFakeEngine(bin, "codex");
     expect(await detect([root, bin].join(";"))).toEqual({ available: true, command });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   }
 });
