@@ -1,0 +1,31 @@
+## [2027-01-02 11:56] | 修复桌面工作台左右顶栏空白无法拖窗
+
+### 执行环境
+
+ActSpace 桌面窗口与布局成员，Codex，macOS Electron。
+
+### 用户诉求
+
+> 窗口好像只有按住中间才能拖动，希望左右两边顶部的空白也能拖。
+
+### 改动与原因
+
+桌面工作台只在 `.chrome-center` 上声明了 `drag`，紧凑右栏打开时还会关掉中间拖窗区。现在 44px 顶栏的三列共用 `drag`。顶栏继续让指针穿透，标题、按钮、操作组恢复命中，交互控件和 14px 分栏手柄用 `no-drag` 排除。右侧按钮之间及外侧的留白也可以用来拖窗。同步工作台布局规范。
+
+### 验证
+
+- 新增 Chromium 回归在旧版读到左、中、右、右侧操作区依次为 `none`、`drag`、`none`、`no-drag`。修复后 `test:space-panel-tab-layout` 通过，覆盖三栏、侧栏收起、480px 覆盖面板和普通会话。
+- 使用临时主目录、桌面数据和工作区启动真实 Electron 和本地服务。在 1400px 宽的 Space，AppKit `hitTest` 验证三栏空白均命中原生标题栏，系统窗口按钮仍命中原生控件，标签、菜单、调宽手柄与顶栏下方内容命中网页。收起侧栏和切换到 480px 右侧覆盖面板后复核通过。实际操作了面板标签切换、拖动排序、菜单开关、折叠和两条分隔条调宽。
+- 桌面类型检查、主进程和 preload 构建、桌面测试、前端 token 和主题、renderer bridge、当前文档检查及 lint 通过。
+
+### 未验证与遗留
+
+macOS 未授予系统鼠标事件投递权限。窗口内合成手势没能移动原来可拖的中栏，无法据此验证三栏实际拖窗位移。需用物理鼠标或触控板从三栏顶部空白分别按下并移动，核对窗口跟随。未在 Windows、Linux 上实测。
+
+### 关键文件
+
+- `apps/desktop/src/renderer/styles/electron.css`
+- `apps/desktop/src/renderer/components/WindowChromeBar.tsx`
+- `apps/desktop/src/renderer/components/SplitView.tsx`
+- `apps/desktop/scripts/test-space-panel-tab-layout.mjs`
+- `docs/design-docs/frontend/front-工作台布局与面板交互规范.md`

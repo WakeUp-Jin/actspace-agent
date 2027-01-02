@@ -818,6 +818,27 @@ async function verifyKeyboardFocusScroll(browser, port, width, theme) {
   }
 }
 
+// Chromium checks the CSS contract and DOM targets. Native window movement needs Electron.
+async function verifyWindowChrome(page, expectedHandles = 2) {
+  const regions = await page.evaluate(() => {
+    const region = (element) => getComputedStyle(element).webkitAppRegion;
+    const columns = [".chrome-left", ".chrome-center", ".chrome-right", ".chrome-right-actions"];
+    const controls = document.querySelectorAll('.window-chrome-bar button, [aria-label="面板操作"] [data-tab-id]');
+    const handles = document.querySelectorAll('[role="separator"][aria-orientation="vertical"]');
+    return {
+      columns: columns.map((selector) => region(document.querySelector(selector))),
+      draggableControls: [...controls].filter((control) => region(control) !== "no-drag").map((control) => control.outerHTML),
+      handles: [...handles].map((handle) => {
+        const box = handle.getBoundingClientRect();
+        return [region(handle), handle.contains(document.elementFromPoint(box.x + box.width / 2, 5))];
+      }),
+    };
+  });
+  assert.deepEqual(regions.columns, ["drag", "drag", "drag", "drag"], "all three chrome columns and the right margin must allow window drag");
+  assert.deepEqual(regions.draggableControls, [], "buttons and panel tabs must keep their pointer events");
+  assert.deepEqual(regions.handles, Array(expectedHandles).fill(["no-drag", true]), "resize handles stay reachable at the top");
+}
+
 async function verifyOrdinaryRightPanel(browser, port) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1, locale: "zh-CN", colorScheme: "light" });
   await context.addInitScript(() => {
@@ -872,6 +893,7 @@ async function verifyOrdinaryRightPanel(browser, port) {
       });
       return { tabs };
     });
+    await verifyWindowChrome(page);
     const rest = await readOrdinary();
     assert.equal(rest.tabs.length, 2, "ordinary right panel: expected two tabs");
     for (const tab of rest.tabs) {
@@ -906,6 +928,25 @@ try {
       console.error(`FAIL ${label}: ${error.message}`);
     }
   };
+
+  await run("space-window-chrome", async () => {
+    const { context, page } = await openSpace(browser, port, 530, "light");
+    try {
+      await verifyWindowChrome(page);
+      await page.getByRole("button", { name: "收起会话侧栏" }).click();
+      await verifyWindowChrome(page, 1);
+      await page.getByRole("button", { name: "关闭面板", exact: true }).click();
+      await verifyWindowChrome(page, 0);
+      await page.setViewportSize({ width: 480, height: 760 });
+      await page.getByRole("button", { name: "打开面板", exact: true }).click();
+      await page.locator('[data-compact-panel-open="true"]').waitFor();
+      await verifyWindowChrome(page, 0);
+      await page.getByRole("tab", { name: "成员" }).click();
+      console.log("PASS Space window chrome: drag regions, controls, split handles and compact panel");
+    } finally {
+      await context.close();
+    }
+  });
 
   // Measure real text metrics once per theme, then derive critical widths from text/button/viewport geometry.
   const metricsByTheme = {};
