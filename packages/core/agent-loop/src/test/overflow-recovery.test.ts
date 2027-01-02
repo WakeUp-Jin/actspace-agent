@@ -76,3 +76,47 @@ it("backs off failed automatic summaries and permits immediate manual recovery",
   }, seedSession: async session => { runManual = () => compaction.compact(session); } });
   expect(summarize.mock.calls.length).toBeGreaterThan(0);
 });
+
+it.each([
+  ["during summary", 42], ["after summary", 0], ["before replacement", 42],
+  ["during summary", undefined], ["summary failure", 42], ["success", 42],
+] as const)("settles reported overflow usage once on %s (input %s)", async (stage, tokens) => {
+  const { compaction, summarize } = coordinator();
+  let loop: import("../loop.js").AgentLoop;
+  let attempts = 0;
+  const usage = tokens === undefined ? undefined : { ...EMPTY_LLM_USAGE, inputTokens: tokens, outputTokens: 0, source: "provider-reported" as const };
+  const execute = vi.fn(async () => ({ status: "completed" as const, summary: "done", modelOutput: [{ type: "text" as const, text: "kept" }] }));
+  summarize.mockImplementation(async () => {
+    if (stage === "summary failure") throw new Error("offline");
+    if (stage === "during summary") { loop.abort(); throw new Error("cancelled"); }
+    if (stage === "after summary") loop.abort();
+    return { content: "summary" };
+  });
+  if (stage === "before replacement") compaction.registerDisclosure({
+    recover: async () => false, prepare: async () => { loop.abort(); }, applied: async () => {},
+  });
+  let journal: Awaited<ReturnType<typeof runToolStreamFixture>>["journal"] = [];
+  const running = runToolStreamFixture({ compaction, execute, onLoop: value => { loop = value; },
+    onJournal: events => { journal = [...events]; },
+    stream: async function* () {
+      attempts++;
+      if (attempts === 1) yield { type: "done", usage: EMPTY_LLM_USAGE, stopReason: "tool-use", content: [{ type: "tool-call", callId: "once", name: "read_file", arguments: '{"path":"fixture"}' }] };
+      else if (attempts === 2) yield { ...overflow, ...(usage ? { usage } : {}) };
+      else yield done;
+    },
+  });
+  if (stage === "summary failure") await expect(running).rejects.toThrow("input too large");
+  else expect((await running).result.reason).toBe(stage === "success" ? "completed" : "aborted");
+  const rejected = journal.filter(e => e.type === "request/header")[1].data as { requestId: string };
+  const settlements = journal.filter(e => (e.type === "llm/retry" || e.type === "assistant/message") && (e.data as { requestId: string }).requestId === rejected.requestId);
+  expect(settlements).toHaveLength(1);
+  const [settled] = settlements;
+  expect(settled.type).toBe(stage === "success" ? "llm/retry" : "assistant/message");
+  if (stage !== "success") expect(settled.data).toMatchObject({ finishReason: stage === "summary failure" ? "failed" : "aborted" });
+  expect((settled.data as { usage?: unknown }).usage ?? {}).toEqual(usage ?? {});
+  expect(settled.data).not.toHaveProperty("recovery");
+  expect(journal.filter(e => e.type === "surface/replaced")).toHaveLength(stage === "success" ? 1 : 0);
+  expect(journal.filter(e => e.type === "user/message")).toHaveLength(1);
+  expect(attempts).toBe(stage === "success" ? 3 : 2);
+  expect(execute).toHaveBeenCalledOnce();
+});

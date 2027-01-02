@@ -212,7 +212,14 @@ export class AgentLoop {
           if (!blocked && output.failure.kind === "context-overflow") {
             // A rejected request has not run any tools. Only retry after a durable replacement,
             // using the same Step, captured route and normal retry accounting.
-            if (await this.recoverOverflow(step)) delayMs = 0;
+            try {
+              if (await this.recoverOverflow(step)) delayMs = 0;
+            } catch (error) {
+              if (!controller.signal.aborted || this.options.session.durabilityState === "blocked") throw error;
+              // The provider already returned this attempt. Settle its exact usage below
+              // instead of leaving an open request for outcome-unknown recovery.
+              output.aborted = true;
+            }
           } else if (!blocked) {
             delayMs = (recovery?.kind === "retry" ? recovery.delayMs : undefined) ?? retryDelay(retryPolicy, output.failure, attempt);
           }
