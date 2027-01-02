@@ -969,6 +969,9 @@ try {
       await verifyWindowChrome(page, 1);
       await page.getByRole("button", { name: "关闭面板", exact: true }).click();
       await verifyWindowChrome(page, 0);
+      // Match the macOS window controls inset from main.tsx. Without it, Linux has 70px
+      // more room and all six tabs fit at 480px, so there is no overflow menu to exercise.
+      await page.evaluate(() => document.documentElement.classList.add("mac-window-controls"));
       await page.setViewportSize({ width: 480, height: 760 });
       await page.getByRole("button", { name: "打开面板", exact: true }).click();
       await page.locator('[data-compact-panel-open="true"]').waitFor();
