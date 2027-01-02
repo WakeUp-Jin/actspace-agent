@@ -1,9 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { responseAnnotationKey, type ComposerAttachment, type MessageBlock } from "@actspace/shared";
+import { COMPOSER_REFERENCE_LIMITS, responseAnnotationKey, type ComposerAttachment, type MessageBlock } from "@actspace/shared";
 import { sessionsApi } from "../../../api/sessions";
 import { returnMessageToInput } from "../../../session/return-to-input";
 import { isLocalSession } from "../../../target/locate-session";
-import { turnPromptDraft } from "../../conversation/turn-prompt-draft";
+import { userMessageIdAt } from "../../../session/transcript";
+import { notifySpace } from "../toast/space-toast";
+import { taskPromptDraft } from "../../conversation/turn-prompt-draft";
 import type { SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
 import type { TabInfo } from "../model/space-selectors";
 import { hasNarrowInput } from "../roster/engine-agent";
@@ -29,7 +31,7 @@ async function restoreAttachment(sessionId: string, attachment: ComposerAttachme
 
 /** 只从本标签的历史提问复制到草稿。切换目标或失去输入权限时作废未完成的读取。 */
 export function useRestoreSpacePrompt(
-  { localStore, queue: { tasks } }: Pick<SideChatRuntimeValue, "localStore" | "queue">,
+  { localStore, sessionStore, queue: { tasks } }: Pick<SideChatRuntimeValue, "localStore" | "queue"> & { sessionStore: Pick<SideChatRuntimeValue["sessionStore"], "peek"> },
   info: TabInfo | null, archived: boolean, streaming: boolean,
 ) {
   const sessionId = info?.sessionId && !archived && isLocalSession(info.sessionId) && !hasNarrowInput(info.agentId)
@@ -47,8 +49,17 @@ export function useRestoreSpacePrompt(
     pending.current = request;
     setLoadingId(user.id);
     try {
-      const draft = turnPromptDraft(sessionId, user, tasks.snapshot(sessionId));
-      const restored = await Promise.all(draft.attachments.map(item => restoreAttachment(sessionId, item)));
+      // user/message 的 messageId 就是 taskId。窗口有缺口或快照未到时只用点中的用户块。
+      const journal = sessionStore.peek(sessionId)?.window?.events;
+      const taskId = journal && user.runId ? userMessageIdAt(journal, user.sourceSeq, user.runId) : undefined;
+      const task = taskId ? tasks.snapshot(sessionId)?.tasks.findLast(item => item.taskId === taskId && item.runId === user.runId) : undefined;
+      const draft = taskPromptDraft(sessionId, user, task);
+      const previews = new Map(localStore.get(sessionId).attachments?.filter(item => item.artifactId && item.previewUrl?.startsWith("data:"))
+        .map(item => [item.artifactId, item.previewUrl]));
+      const restored = await Promise.all(draft.attachments.map(item => {
+        const previewUrl = previews.get(item.artifactId);
+        return previewUrl ? { ...item, previewUrl } : restoreAttachment(sessionId, item);
+      }));
       if (pending.current !== request) return;
       const attachments = restored.filter(item => item !== null);
       // 放回时历史项排在前面。先排除与最新草稿冲突的批注，避免旧评论覆盖用户改写或清空的内容。
@@ -62,6 +73,11 @@ export function useRestoreSpacePrompt(
         ranges.add(range);
         return true;
       });
+      const limit = COMPOSER_REFERENCE_LIMITS.maxResponseAnnotations;
+      if (current.length + responseAnnotations.length > limit) {
+        notifySpace(`一次最多发送 ${limit} 条批注。请先处理当前草稿，再放回这条提问。`);
+        return;
+      }
       returnMessageToInput(localStore, sessionId, {
         text: draftText(user, draft.text),
         options: { attachments, responseAnnotations, fileReferences: [...draft.fileReferences] },
@@ -72,6 +88,6 @@ export function useRestoreSpacePrompt(
         setLoadingId(null);
       }
     }
-  }, [localStore, sessionId, tasks]);
+  }, [localStore, sessionId, sessionStore, tasks]);
   return useMemo(() => sessionId ? { restore, loadingId } : undefined, [sessionId, restore, loadingId]);
 }

@@ -11,8 +11,8 @@ export type DurableTranscript = {
   readonly journal?: readonly import("@actspace/shared/runtime-v2").SessionEventEnvelopeV1[];
 };
 
-function steeredKey(journal: NonNullable<DurableTranscript["journal"]>, seq: number, runId: string): string | undefined {
-  // 窗口可能有缺口。只对恢复运行的用户块按序号二分，不重新遍历会话。
+export function userMessageIdAt(journal: NonNullable<DurableTranscript["journal"]>, seq: number, runId: string): string | undefined {
+  // 窗口可能有缺口。对已落盘用户块按序号二分，不重新遍历会话。
   let left = 0;
   let right = journal.length - 1;
   while (left <= right) {
@@ -23,7 +23,7 @@ function steeredKey(journal: NonNullable<DurableTranscript["journal"]>, seq: num
     else {
       const data = event.data;
       if (event.type === "user/message" && data && typeof data === "object" && "agentRunId" in data &&
-          data.agentRunId === runId && typeof data.messageId === "string") return `turn:${runId}:steer:${data.messageId}`;
+          data.agentRunId === runId && typeof data.messageId === "string") return data.messageId;
       return undefined;
     }
   }
@@ -97,8 +97,8 @@ export function mergeTranscript(durable: DurableTranscript, live: LiveTranscript
     durableUserKeys.add(block.renderKey ?? block.id);
     if (block.runId) durableUserRuns.add(block.runId);
     if (live.recovered && durable.journal && block.runId && block.runId === live.runId && block.sourceSeq !== undefined) {
-      const key = steeredKey(durable.journal, block.sourceSeq, block.runId);
-      if (key) durableUserKeys.add(key);
+      const messageId = userMessageIdAt(durable.journal, block.sourceSeq, block.runId);
+      if (messageId) durableUserKeys.add(`turn:${block.runId}:steer:${messageId}`);
     }
   }
   // 空的占位块不重复显示；只发附件或批注不是空消息。

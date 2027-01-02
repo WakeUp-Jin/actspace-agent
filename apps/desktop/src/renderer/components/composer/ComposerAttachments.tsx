@@ -55,7 +55,7 @@ function dedupeAttachments(attachments: ComposerAttachment[]): ComposerAttachmen
   const seen = new Set<string>();
   const result: ComposerAttachment[] = [];
   for (const attachment of attachments) {
-    const key = attachment.path || `${attachment.name}:${attachment.mimeType ?? ""}`;
+    const key = attachment.artifactId ? `artifact:${attachment.artifactId}` : attachment.path || `${attachment.name}:${attachment.mimeType ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(attachment);

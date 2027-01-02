@@ -150,7 +150,9 @@ function renderItem(item: Exclude<Item, MessageItem>, context: StreamContext): R
         <div className="min-w-0">
           {prompt}
           <div className="-mt-3 flex justify-end">
-            <Button variant="ghost" size="xs" disabled={action.loadingId !== null} busy={action.loadingId === user.id} onClick={() => void action.restore(user)}>
+            <Button variant="ghost" size="xs" disabled={action.loadingId !== null} busy={action.loadingId === user.id}
+              onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
+              onClick={() => void action.restore(user)}>
               放回输入框
             </Button>
           </div>

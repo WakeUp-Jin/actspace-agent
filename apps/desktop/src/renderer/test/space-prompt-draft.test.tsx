@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import userEvent from "@testing-library/user-event";
 import type { RuntimeJsonValue, SubmitTaskInput, TaskSnapshot } from "@actspace/shared/runtime-v2";
 import { afterEach, expect, it, vi } from "vitest";
-import { BUILTIN_ENGINE_AGENT_IDS } from "@actspace/shared";
+import { BUILTIN_ENGINE_AGENT_IDS, COMPOSER_REFERENCE_LIMITS, validateResponseAnnotations } from "@actspace/shared";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { validateRunReferences } from "@actspace/shared/composer-reference-validation";
 import * as sessionLocal from "../session/session-local-store";
@@ -24,10 +24,10 @@ afterEach(() => { cleanup(); resetSpaceStores(); viewStore.reset(); localStorage
 const preview = { dataUrl: "data:image/png;base64,YQ==", name: "截图.png", relativePath: "img", size: 1 };
 const restore = () => screen.getByRole("button", { name: "放回输入框" });
 
-async function openPrompt({ stopped = true, running = false, image = true, legacy = false, historicalComment = "", read = async () => preview } = {}) {
+async function openPrompt({ scenario = "", stopped = true, running = false, image = true, legacy = false, historicalComment = "", read = async () => preview } = {}) {
   const submit = vi.fn(async (_input: SubmitTaskInput) => ({ status: "submission-failed", acknowledgement: "rejected", message: "测试提交" }));
   const command = vi.fn();
-  const { bridge, db } = setupBridge({ "tasks.submit": submit, "tasks.command": async request => {
+  const { bridge, db } = setupBridge({ "dialogs.importComposerImage": async () => ({ ok: true, attachment: { kind: "image", id: "new", name: "新图.png", path: "/tmp/new.png", previewUrl: preview.dataUrl } }), "tasks.submit": submit, "tasks.command": async request => {
     if (request.op !== "snapshot" && request.op !== "configure") command(request);
     return { snapshot: db.tasks.get(request.sessionId) ?? emptyTaskSnapshot(request.sessionId) };
   }, "sessions.readArtifact": read }, "space");
@@ -40,23 +40,32 @@ async function openPrompt({ stopped = true, running = false, image = true, legac
   const annotation = makeAnnotation(historicalComment ? { comment: historicalComment } : {});
   if (historicalComment) prepared.push({ type: "response-excerpt", ...annotation });
   if (image) prepared.push({ type: "artifact", label: "截图.png", artifact: { artifactId: "img", mediaType: "image/png" } });
+  if (scenario === "同名图片") prepared.push({ type: "artifact", label: "截图.png", artifact: { artifactId: "img2", mediaType: "image/png" } });
   session.messages.splice(0, session.messages.length, { ...base, id: "u", role: "user", content: "原始提问", contentBlocks: prepared });
   if (historicalComment) session.messages.unshift({ ...base, agentRunId: "previous", id: "source", role: "assistant", content: "第一段内容\n第二段的正文" });
+  const supplement = scenario === "引导" || scenario === "相似引导" || scenario === "字面附件";
+  const text = scenario === "相似引导" ? "原始提问" : scenario === "字面附件" ? "Attached file: demo.txt (abc)" : "后续引导";
+  const note = makeAnnotation({ annotationId: "second", comment: "第二条的批注" });
+  const blocks: RuntimeJsonValue[] = [{ type: "text", text }, { type: "response-excerpt", ...note },
+    { type: "artifact", label: "截图.png", artifact: { artifactId: "second-img", mediaType: "image/png" } }];
+  if (supplement) session.messages.push({ ...base, id: "second", role: "user", content: text, contentBlocks: blocks });
   if (stopped) session.messages.push({ ...base, id: "end", role: "tool", content: "", events: [{ type: "turn/end", data: { reason: "aborted" } }] });
   if (!legacy) db.tasks.set(sessionId, { sessionId, revision: 5, paused: stopped, queue: [], tasks: [
-    { taskId: "t", submissionId: "orig", acceptedSeq: 1, state: "completed", targetRunId: null, runId: "run-a", continuationOf: null,
+    { taskId: "u", submissionId: "orig", acceptedSeq: 1, state: "completed", targetRunId: null, runId: "run-a", continuationOf: null,
       content: { kind: "composer-task", original: { userInput: "原始提问", responseAnnotations: [annotation] }, prepared } },
+    ...(supplement ? [{ taskId: "second", submissionId: "supp", acceptedSeq: 2, state: "completed", targetRunId: "run-a", runId: "run-a", continuationOf: null,
+      content: { kind: "composer-task", original: { userInput: text, responseAnnotations: [note] }, prepared: blocks } }] : []),
   ], runs: running ? [{ runId: "run-next", taskId: "later", configuration: {}, harness: { harnessId: "main", generationId: "g", revision: 1 }, state: "running", result: null }] : [] } as unknown as TaskSnapshot);
   render(<TooltipProvider><App /></TooltipProvider>);
   await userEvent.click(await screen.findByText(stopped ? "结算页改版" : "官网活动页"));
   const input = await screen.findByPlaceholderText(stopped ? /对协调 Agent 说/ : /说一件事/);
-  const prompt = await screen.findByText(/原始提问/);
+  const prompt = scenario === "相似引导" ? (await screen.findAllByText(/原始提问/))[0]! : await screen.findByText(/原始提问/);
   if (stopped) {
     expect(await screen.findByText("已停止")).toBeVisible();
     expect(space.value.members.some(member => member.status === "working")).toBe(true);
   }
   if (running) await screen.findByRole("button", { name: "停止 Agent" });
-  return { sessionId, input, prompt, submit, command, session };
+  return { sessionId, input, prompt, submit, command, session, text };
 }
 
 it("已停止且成员还在运行：拖选保留原文，键盘放回原文、图片和批注，只由用户决定是否新发", async () => {
@@ -145,8 +154,12 @@ it("限制归档、运行中的成员、远端和外部引擎，协调者运行�
   const sessionId = member.sessionId!;
   const localStore = sessionLocal.createSessionLocalStore();
   const queue = { tasks: createTaskQueueStore(), refresh: vi.fn(), command: vi.fn(), onCommandFailed: vi.fn() };
+  // 窗口已被淘汰，但快照里还有同轮首问。不能用这条任务覆盖点中的提问。
+  queue.tasks.accept({ ...emptyTaskSnapshot(sessionId), tasks: [{ taskId: "first", submissionId: "first", acceptedSeq: 1,
+    state: "completed", targetRunId: null, runId: "r", continuationOf: null,
+    content: { kind: "composer-task", original: { userInput: "错误的首问" }, prepared: [] } }] } as unknown as TaskSnapshot);
   const initialProps = { info: member, archived: false, streaming: false };
-  const { result, rerender } = renderHook(({ info, archived, streaming }) => useRestoreSpacePrompt({ localStore, queue }, info, archived, streaming), { initialProps });
+  const { result, rerender } = renderHook(({ info, archived, streaming }) => useRestoreSpacePrompt({ localStore, sessionStore: { peek: () => null }, queue }, info, archived, streaming), { initialProps });
   expect(result.current).toBeDefined();
   for (const props of [
     { archived: true }, { streaming: true },
@@ -220,4 +233,95 @@ it.each([
   }, { sessionId, responseAnnotations: sent.responseAnnotations });
   expect(validated).toEqual({ ok: true, fileReferences: [], responseAnnotations: [current] });
   await screen.findByText("测试提交");
+});
+
+it.each(["引导", "相似引导", "字面附件"])("同轮%s只发送被点消息的原文、图片和批注", async scenario => {
+  const { input, submit, text } = await openPrompt({ scenario });
+  const buttons = screen.getAllByRole("button", { name: "放回输入框" });
+  expect(buttons).toHaveLength(2);
+  await userEvent.click(buttons[1]!);
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(input).toHaveValue(text);
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  const sent = submit.mock.calls[0]![0];
+  expect(sent.attachments?.map(item => item.artifactId)).toEqual(["second-img"]);
+  expect(sent.responseAnnotations).toEqual([makeAnnotation({ annotationId: "second", comment: "第二条的批注" })]);
+  expect(sent.userInput).toBe(text);
+});
+
+it.each([false, true])("运行中=%s，按住 Enter 放回时重复按键不提交，松开再按仅提交一次", async running => {
+  const { input, submit, command } = await openPrompt({ image: false, stopped: !running, running });
+  const user = userEvent.setup();
+  restore().focus();
+  expect(fireEvent.keyDown(restore(), { key: "Enter", repeat: true })).toBe(false);
+  await user.keyboard("{Enter>}");
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(input).toHaveValue("原始提问");
+  for (let i = 0; i < 3; i++) fireEvent.keyDown(input, { key: "Enter", repeat: true });
+  await user.keyboard("{/Enter}");
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  expect(submit).not.toHaveBeenCalled();
+  expect(command).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(submit.mock.calls[0]![0].userInput).toBe("原始提问");
+});
+
+it("回填同名不同图后再粘贴图片，三份附件都保留", async () => {
+  const { input, submit } = await openPrompt({ scenario: "同名图片" });
+  await userEvent.click(restore());
+  expect(await screen.findAllByRole("button", { name: "移除 截图.png" })).toHaveLength(2);
+  const file = new File(["b"], "新图.png", { type: "image/png" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([1]).buffer });
+  fireEvent.paste(input, { clipboardData: { items: [{ kind: "file", type: file.type, getAsFile: () => file }] } });
+  expect(await screen.findByRole("button", { name: "移除 新图.png" })).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "移除 截图.png" })).toHaveLength(2);
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(submit.mock.calls[0]![0].attachments?.map(item => item.id)).toEqual(["img", "img2", "new"]);
+});
+
+it("合并超出批注上限时保留完整草稿并给出提示", async () => {
+  const store = sessionLocal.createSessionLocalStore();
+  const factory = vi.spyOn(sessionLocal, "createSessionLocalStore").mockReturnValue(store);
+  const { input, sessionId, submit } = await openPrompt().finally(() => factory.mockRestore());
+  fireEvent.change(input, { target: { value: "保留草稿" } });
+  const current = Array.from({ length: COMPOSER_REFERENCE_LIMITS.maxResponseAnnotations }, (_, i) =>
+    makeAnnotation({ annotationId: "draft-" + i, assistantMessageId: "previous-" + i }));
+  expect(validateResponseAnnotations(current).ok).toBe(true);
+  expect(validateResponseAnnotations([...current, makeAnnotation()]).ok).toBe(false);
+  act(() => store.update(sessionId, state => ({ ...state, annotationDraft: current })));
+  await userEvent.click(restore());
+  expect(store.get(sessionId).annotationDraft).toEqual(current);
+  expect(input).toHaveValue("保留草稿");
+  expect(screen.queryByRole("button", { name: "移除 截图.png" })).toBeNull();
+  expect(await screen.findByText(/最多.*20.*批注/)).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("去重后恰好 20 条批注可以提交，重复放回同一图片只读一次预览", async () => {
+  const store = sessionLocal.createSessionLocalStore();
+  const factory = vi.spyOn(sessionLocal, "createSessionLocalStore").mockReturnValue(store);
+  const read = vi.fn(async () => preview);
+  const { input, sessionId, submit } = await openPrompt({ read }).finally(() => factory.mockRestore());
+  const current = [makeAnnotation({ annotationId: "changed", comment: "新评论" }),
+    ...Array.from({ length: 19 }, (_, i) => makeAnnotation({ annotationId: "cur-" + i, assistantMessageId: "other-" + i }))];
+  act(() => store.update(sessionId, state => ({ ...state, annotationDraft: current })));
+  await userEvent.click(restore());
+  await waitFor(() => expect(input).toHaveFocus());
+  read.mockClear();
+  await userEvent.click(restore());
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(read).not.toHaveBeenCalled();
+  expect(input).toHaveValue("原始提问\n\n原始提问");
+  expect(store.get(sessionId).annotationDraft).toEqual(current);
+  expect(screen.getAllByRole("button", { name: "移除 截图.png" })).toHaveLength(1);
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  const sent = submit.mock.calls[0]![0];
+  expect(sent.attachments?.map(item => item.artifactId)).toEqual(["img"]);
+  expect(sent.responseAnnotations).toEqual(current);
+  expect(validateResponseAnnotations(sent.responseAnnotations).ok).toBe(true);
 });
