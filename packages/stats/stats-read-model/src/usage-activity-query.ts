@@ -22,6 +22,7 @@ const SEP = "char(31)";
 /** worktree 会话归到来源工作区。 */
 const WORKSPACE_ROOT = "COALESCE(json_extract(worktree_json,'$.sourceWorkspaceRoot'),workspace_root,'')";
 const USD_COST = "CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN a.cost_amount ELSE 0 END";
+const estimatedRequests = (row: Row) => row.estimated_count ? { estimatedRequestCount: n(row.estimated_count) } : {};
 const KNOWN_USD_COUNT = "SUM(CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END)";
 
 class Where {
@@ -128,9 +129,10 @@ function costSummarySql(database: DatabaseSync, filter: Where, source?: string):
     -- 仅统计已有 token 用量但没有定价的请求；running 是未完成或中断残留，没有 token 的失败请求没有费用依据可缺。
     -- rollup 只保留 total_tokens_unknown 维度，所以用它判断「有 token 用量」。
     COALESCE(SUM(kind='llm_request' AND status!='running' AND (cost_amount IS NULL OR COALESCE(cost_currency,'')!='USD') AND total_tokens_unknown=0),0) AS unknown,
+    COALESCE(SUM(a.estimated_count),0) AS estimated_count,
     COALESCE(SUM(kind='llm_request' AND historical_unverified=1 AND cost_amount IS NOT NULL AND cost_currency='USD'),0) AS unverified
     FROM usage_activity a ${filter.sql}`, source)).get(...filter.args) as Record<string, number>;
-  return { costUsd: row.cost, knownCostRequestCount: row.known, unknownCostRequestCount: row.unknown, unverifiedHistoricalRequestCount: row.unverified };
+  return { costUsd: row.cost, ...estimatedRequests(row), knownCostRequestCount: row.known, unknownCostRequestCount: row.unknown, unverifiedHistoricalRequestCount: row.unverified };
 }
 
 function aggregateSql(database: DatabaseSync, filter: Where, source?: string): { providers: UsageActivityAggregate[]; models: UsageActivityAggregate[] } {
@@ -145,6 +147,7 @@ function aggregateSql(database: DatabaseSync, filter: Where, source?: string): {
       SUM(CASE WHEN a.status!='running' AND a.total_tokens IS NULL THEN 1 ELSE 0 END) AS unknown_token_request_count, COALESCE(SUM(a.duration_ms),0) AS duration_ms,
       COALESCE(SUM(${USD_COST}),0) AS cost_usd, ${KNOWN_USD_COUNT} AS known_cost_count,
       SUM(CASE WHEN a.status!='running' AND (a.cost_amount IS NULL OR COALESCE(a.cost_currency,'')!='USD') AND a.total_tokens_unknown=0 THEN 1 ELSE 0 END) AS unknown_cost_count,
+      SUM(a.estimated_count) AS estimated_count,
       SUM(CASE WHEN a.historical_unverified=1 AND a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END) AS unverified_count
       FROM usage_activity a ${filter.sql} GROUP BY ${key} ORDER BY total_tokens DESC, key`;
     return (boundedRows(prepare(database, metricSql(sql, source)).iterate(...filter.args)) as Row[]).map(row => ({
@@ -152,7 +155,7 @@ function aggregateSql(database: DatabaseSync, filter: Where, source?: string): {
       count: n(row.count), errorCount: n(row.error_count), totalTokens: n(row.total_tokens), unknownTokenRequestCount: n(row.unknown_token_request_count), durationMs: n(row.duration_ms),
       inputTokens: n(row.input_tokens), outputTokens: n(row.output_tokens), cacheReadTokens: n(row.cache_read_tokens), cacheWriteTokens: n(row.cache_write_tokens), reasoningTokens: n(row.reasoning_tokens),
       ttftMs: n(row.ttft_ms), ttftSamples: n(row.ttft_samples), decodeMs: n(row.decode_ms), decodeTokens: n(row.decode_tokens),
-      costSummary: { costUsd: n(row.cost_usd), knownCostRequestCount: n(row.known_cost_count), unknownCostRequestCount: n(row.unknown_cost_count), unverifiedHistoricalRequestCount: n(row.unverified_count) },
+      costSummary: { costUsd: n(row.cost_usd), ...estimatedRequests(row), knownCostRequestCount: n(row.known_cost_count), unknownCostRequestCount: n(row.unknown_cost_count), unverifiedHistoricalRequestCount: n(row.unverified_count) },
     }));
   };
   return { providers: read("providers"), models: read("models") };
@@ -217,8 +220,8 @@ function heatmapSql(database: DatabaseSync, offset: number, now: Date): UsageHea
 
 /** 辅助模型各用途：不受模型 / 提供商筛选影响。 */
 function auxiliarySql(database: DatabaseSync, base: Where, rangeSource?: string): UsageAuxiliaryRow[] {
-  return (boundedRows(prepare(database, metricSql(`SELECT a.purpose AS purpose, COUNT(*) AS calls, COALESCE(SUM(a.duration_ms),0) AS duration_ms, COALESCE(SUM(a.total_tokens),0) AS tokens, COALESCE(SUM(${USD_COST}),0) AS cost, ${KNOWN_USD_COUNT} AS known FROM usage_activity a ${base.and("a.purpose IS NOT NULL")} GROUP BY a.purpose ORDER BY 2 DESC`, rangeSource)).iterate(...base.args)) as Row[])
-    .map(row => ({ purpose: String(row.purpose) as UsageAuxiliaryPurpose, calls: n(row.calls), durationMs: n(row.duration_ms), totalTokens: n(row.tokens), costUsd: n(row.cost), knownCostRequestCount: n(row.known) }));
+  return (boundedRows(prepare(database, metricSql(`SELECT a.purpose AS purpose, COUNT(*) AS calls, COALESCE(SUM(a.duration_ms),0) AS duration_ms, COALESCE(SUM(a.total_tokens),0) AS tokens, COALESCE(SUM(${USD_COST}),0) AS cost, ${KNOWN_USD_COUNT} AS known, SUM(a.estimated_count) AS estimated_count FROM usage_activity a ${base.and("a.purpose IS NOT NULL")} GROUP BY a.purpose ORDER BY 2 DESC`, rangeSource)).iterate(...base.args)) as Row[])
+    .map(row => ({ purpose: String(row.purpose) as UsageAuxiliaryPurpose, calls: n(row.calls), durationMs: n(row.duration_ms), totalTokens: n(row.tokens), costUsd: n(row.cost), ...estimatedRequests(row), knownCostRequestCount: n(row.known) }));
 }
 
 function filterOptions(database: DatabaseSync): { models: string[]; providers: string[]; workspaces: string[] } {
@@ -320,11 +323,11 @@ function subagentRows(database: DatabaseSync, scope: HarnessScope, since: string
     presets.set(preset, item);
   }
   const children = [...new Set([...presets.values()].flatMap(item => [...item.children]))];
-  const usage = new Map<string, { tokens: number; cost: number; known: number }>();
+  const usage = new Map<string, { tokens: number; cost: number; known: number; estimated: number }>();
   for (let index = 0; index < children.length; index += 500) {
     const chunk = children.slice(index, index + 500);
-    const rows = prepare(database, `SELECT session_id,COALESCE(SUM(total_tokens),0) AS tokens,COALESCE(SUM(${USD_COST}),0) AS cost,${KNOWN_USD_COUNT} AS known FROM usage_activity a WHERE session_id IN (${chunk.map(() => "?").join(",")})${since ? " AND started_at>=?" : ""} GROUP BY session_id`).all(...chunk, ...(since ? [since] : [])) as Row[];
-    for (const row of rows) usage.set(String(row.session_id), { tokens: n(row.tokens), cost: n(row.cost), known: n(row.known) });
+    const rows = prepare(database, `SELECT session_id,COALESCE(SUM(total_tokens),0) AS tokens,COALESCE(SUM(${USD_COST}),0) AS cost,${KNOWN_USD_COUNT} AS known, SUM(a.estimated_count) AS estimated_count FROM usage_activity a WHERE session_id IN (${chunk.map(() => "?").join(",")})${since ? " AND started_at>=?" : ""} GROUP BY session_id`).all(...chunk, ...(since ? [since] : [])) as Row[];
+    for (const row of rows) usage.set(String(row.session_id), { tokens: n(row.tokens), cost: n(row.cost), known: n(row.known), estimated: n(row.estimated_count) });
   }
   return [...presets.values()].map(({ children: ids, ...item }) => {
     for (const id of ids) {
@@ -332,6 +335,7 @@ function subagentRows(database: DatabaseSync, scope: HarnessScope, since: string
       if (!used) continue;
       item.totalTokens += used.tokens;
       item.costUsd += used.cost;
+      if (used.estimated) item.estimatedRequestCount = (item.estimatedRequestCount ?? 0) + used.estimated;
       item.knownCostRequestCount = (item.knownCostRequestCount ?? 0) + used.known;
     }
     return item;

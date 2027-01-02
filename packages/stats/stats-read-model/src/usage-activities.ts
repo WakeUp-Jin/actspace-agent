@@ -1,4 +1,5 @@
 import { normalizeModelKey, requestModelIdentity, type RequestModelIdentity, type UsageActivityRow, type UsageActivityStatus, usageActivityCost, usageActivityTokens } from "@actspace/shared";
+import { estimateMissingCost } from "./usage-estimate.js";
 import type { RuntimeJsonValue, RuntimeSessionSnapshot, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 
 
@@ -143,9 +144,10 @@ function activityRowForAuxiliary(snapshot: UsageSession, start: SessionEventEnve
   const data = record(start.data);
   const terminal = record(end?.data);
   const usage = record(terminal.usage);
+  const resolved = requestModelIdentity(data.modelIdentity);
   const cost = usageActivityCost(usage);
   const pricing = cost.costProvenance?.pricingSnapshot;
-  const identity = requestModelIdentity(data.modelIdentity) ?? pricing;
+  const identity = resolved ?? pricing;
   const providerId = identity?.providerId ?? string(data.routeId) ?? undefined;
   const model = pricing?.apiModel ?? string(data.model) ?? undefined;
   const startedAt = string(data.startedAt) ?? start.time;
@@ -163,7 +165,7 @@ function activityRowForAuxiliary(snapshot: UsageSession, start: SessionEventEnve
     ...(snapshot.workspaceRoot ? { workspaceRoot: snapshot.workspaceRoot } : {}),
     startedAt, ...(endedAt ? { endedAt, durationMs: duration(startedAt, endedAt) } : {}),
     attempt: finiteInteger(data.attempt) ?? undefined,
-    tokens: usageActivityTokens(usage), ...cost,
+    tokens: usageActivityTokens(usage), ...estimateMissingCost(usage, cost, model, resolved, startedAt, providerId),
     status: end ? requestActivityStatus(string(terminal.status)) : "running",
     sourceEventSeq: start.seq, relatedEventSeqs: [start.seq, ...(end ? [end.seq] : [])],
   };
@@ -210,7 +212,7 @@ function activityRowForRequest(snapshot: UsageSession, state: ActivityRequestSta
     ...(decodeMs === undefined ? {} : { decodeMs }),
     ...(state.attempt === undefined ? {} : { attempt: state.attempt }),
     tokens: usageActivityTokens(usage),
-    ...cost,
+    ...estimateMissingCost(usage, cost, model, state.identity, state.header.time, providerId),
     status,
     sourceEventSeq: state.header.seq,
     relatedEventSeqs: [...new Set(relatedEventSeqs)].sort((left, right) => left - right),

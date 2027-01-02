@@ -53,6 +53,14 @@ it("applies a relay multiplier once, preserves prepared prices on retry and uses
   }
 });
 
+it("retains the unpriced connection multiplier for statistics, including retries", async () => {
+  const { store, prepare } = await relay();
+  await store.commit(store.revision, ["models"], ({ settings: { models } }) => { models.connections.relay!.defaultPricingMultiplier = 0.5; });
+  const original = prepare();
+  expect(original.request.modelIdentity).toMatchObject({ connectionId: "relay", pricingMultiplier: 0.5 });
+  expect(original.forAttempt!({ ...original.request, requestId: "again" }).request.modelIdentity).toEqual(original.request.modelIdentity);
+});
+
 it("leaves missing relay rates unknown and distinguishes them from an explicit zero", async () => {
   const { store, key, prepare } = await relay();
   const missing = prepare();

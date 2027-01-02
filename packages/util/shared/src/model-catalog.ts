@@ -38,6 +38,8 @@ export type RequestModelIdentity = {
   readonly providerId: string;
   readonly connectionId: string;
   readonly modelKey: string;
+  /** 当次缺少价格快照时保留非默认连接倍率，供统计估算。 */
+  readonly pricingMultiplier?: number;
 };
 export type ModelPricingSnapshot = {
   providerId: string;
@@ -49,7 +51,9 @@ export type ModelPricingSnapshot = {
   rates: CatalogRates;
   multiplier: number;
   source: CatalogSource | "configured" | "deepseek-official";
-  strategy?: "fixed-peak";
+  strategy?: "fixed-peak" | "catalog-reference" | "catalog-median";
+  /** 统计补估采用的参考模型，apiModel 始终为实际请求模型。 */
+  referenceModel?: string;
   contentHash: string;
   fetchedAt: string;
   capturedAt: string;

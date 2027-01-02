@@ -27,7 +27,7 @@ import {
 import { DASH, average, fmtDateTime, fmtDuration, fmtInt, fmtPct, fmtRelativeDay, fmtTokens, fmtUsd, ratio } from "./stats/stats-format";
 import type { UsageQuery } from "./usage/usage-query";
 import {
-  PURPOSE_LABEL, SUBCOMMAND_PROGRAMS, cacheHitRate, costDetail, fmtCacheHit, failureLabel, fmtTrend, gapNote, modelCostDetail, modelSpeed, modelTokenDetail, modelsWithLabels,
+  PURPOSE_LABEL, SUBCOMMAND_PROGRAMS, cacheHitRate, costDetail, costTotal, fmtCacheHit, failureLabel, fmtTrend, gapNote, modelCostDetail, modelSpeed, modelTokenDetail, modelsWithLabels,
   groupCost, phaseSegments, priceDetail, rangeDays, rowCost, timeDetail, tokenDetail, tokenModelSegments, tokenTypeSegments, toolTimeSegments, trendModel,
 } from "./usage/usage-stats-model";
 
@@ -184,7 +184,9 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
             <>
               <MetricRow label="使用概览">
                 <MetricCard label="Token 用量" value={summary && !tokensAllUnknown ? fmtTokens(summary.totalTokens) : DASH} detail={summary ? `输入 ${fmtTokens(summary.inputTokens + summary.cacheReadTokens + summary.cacheWriteTokens)} · 输出 ${fmtTokens(summary.outputTokens)}` : undefined} onClick={() => jump("tokens")} />
-                <MetricCard label="费用" value={!summary || summary.requestCount === 0 ? DASH : costKnown ? fmtUsd(cost!.costUsd) : "费用未知"} detail={costDetailText}
+                <MetricCard label="费用" value={!summary || summary.requestCount === 0 ? DASH : costKnown ? fmtUsd(cost!.costUsd) : "费用未知"} detail={cost?.estimatedRequestCount && costDetailText ? (
+                  <span className="flex flex-wrap gap-x-1">{["含估算", ...costDetailText.split(" · ")].map(part => <span key={part}>{part}</span>)}</span>
+                ) : costDetailText}
                   tip={cost?.unverifiedHistoricalRequestCount ? "包含来源未验证的历史记录" : undefined} onClick={() => { update({ trendMetric: "cost" }); jump("trend"); }} />
                 <MetricCard label="缓存命中率" value={summary ? fmtCacheHit(summary) : DASH} detail={summary ? `缓存读取 ${fmtTokens(summary.cacheReadTokens)}` : undefined} onClick={() => jump("tokens")} />
                 <MetricCard label="模型请求" value={fmtInt(summary?.requestCount)} detail={summary ? `失败 ${fmtInt(summary.failedRequestCount)} · 重试 ${fmtInt(summary.retryCount)}` : undefined} onClick={() => openDetail("models")} />
@@ -213,7 +215,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                   <Donut ariaLabel="耗时构成" segments={timeSegments} centerValue={fmtDuration(timeTotal)} centerLabel={prefs.timeView === "phase" ? "合计" : "工具合计"} />
                 </StatsCard>
 
-                <StatsCard id="trend" title="用量趋势" icon={ChartColumn} span={8} flash={flashId === "trend"}
+                <StatsCard id="trend" title="用量趋势" icon={ChartColumn} span={8} flash={flashId === "trend"} note={prefs.trendMetric === "cost" && cost?.estimatedRequestCount ? "含估算" : undefined}
                   aside={<SmallTabs ariaLabel="用量趋势指标" value={prefs.trendMetric} onChange={(trendMetric) => update({ trendMetric })} options={[{ value: "tokens", label: "Token" }, { value: "cost", label: "费用" }, { value: "requests", label: "请求" }]} />}>
                   {trend ? (
                     <>
@@ -366,7 +368,11 @@ const REQUEST_COLUMNS: TableColumn<UsageActivityRow>[] = [
   } },
   { key: "cost", label: "费用", align: "right", render: (row) => {
     const detail = costDetail(row);
-    if (detail) return <HoverValue label="费用明细" detail={detail}>{fmtUsd(row.costAmount, true)}</HoverValue>;
+    if (detail) {
+      const label = row.costProvenance?.pricingSnapshot?.strategy === "catalog-median" ? "低置信估算 " : row.costProvenance?.basis === "estimated" ? "估算 " : "";
+      return <HoverValue label="费用明细" detail={detail}>{label}{fmtUsd(row.costAmount, true)}</HoverValue>;
+    }
+    if (row.status === "running") return faint("待返回");
     return row.costProvenance?.reason === "model-price-unavailable" && row.tokens.totalTokens != null
       ? <span className="text-text-faint" title="该模型未配置价格">未知</span>
       : faint("未知");
@@ -385,7 +391,7 @@ const MODEL_COLUMNS: TableColumn<ModelRow>[] = [
   { key: "speed", label: "速度", align: "right", render: (row) => { const speed = modelSpeed(row); return speed == null ? DASH : `${Math.round(speed)} tok/s`; }, sortValue: modelSpeed },
   { key: "cost", label: "费用", align: "right", render: (row) => {
     const detail = modelCostDetail(row);
-    return detail ? <HoverValue label="费用明细" detail={detail}>{fmtUsd(row.costSummary.costUsd)}</HoverValue> : faint("费用未知");
+    return detail ? <HoverValue label="费用明细" detail={detail}>{costTotal(row.costSummary)}</HoverValue> : faint("费用未知");
   }, sortValue: (row) => (row.costSummary.knownCostRequestCount ? row.costSummary.costUsd : null) },
 ];
 
@@ -403,7 +409,7 @@ const PROVIDER_COLUMNS: TableColumn<ProviderRow>[] = [
   { key: "requests", label: "请求", align: "right", render: (row) => fmtInt(row.count), sortValue: (row) => row.count },
   { key: "failed", label: "失败", align: "right", render: (row) => fmtInt(row.errorCount), sortValue: (row) => row.errorCount },
   { key: "tokens", label: "Token", align: "right", render: (row) => fmtTokens(row.totalTokens), sortValue: (row) => row.totalTokens },
-  { key: "cost", label: "费用", align: "right", render: (row) => (row.costSummary.knownCostRequestCount ? fmtUsd(row.costSummary.costUsd) : faint("费用未知")), sortValue: (row) => (row.costSummary.knownCostRequestCount ? row.costSummary.costUsd : null) },
+  { key: "cost", label: "费用", align: "right", render: (row) => (row.costSummary.knownCostRequestCount ? costTotal(row.costSummary) : faint("费用未知")), sortValue: (row) => (row.costSummary.knownCostRequestCount ? row.costSummary.costUsd : null) },
 ];
 
 const failRate = (row: { failed: number; calls: number }) => ratio(row.failed, row.calls);

@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { SettingsV4Snapshot, UsageActivityRow, UsageActivitySnapshot } from "@actspace/shared";
+import type { ModelPricingSnapshot, SettingsV4Snapshot, UsageActivityRow, UsageActivitySnapshot } from "@actspace/shared";
 import { UsageStatisticsPage } from "../components/UsageStatisticsPage";
 import { mockUsageActivity } from "../mock/usage-stats-fixture";
-import { costDetail, gapNote, rangeDays, tokenTypeSegments } from "../components/usage/usage-stats-model";
+import { costDetail, gapNote, priceDetail, rangeDays, tokenTypeSegments } from "../components/usage/usage-stats-model";
 
 const NOW = new Date("2026-11-07T12:00:00.000Z");
 const data = mockUsageActivity({ range: "month" }, NOW);
@@ -107,6 +107,25 @@ describe("使用统计", () => {
     expect(tip).toHaveTextContent("模型未配置价格：1 次");
     expect(tip).toHaveTextContent("服务商未返回缓存字段：1 次");
     expect(gapNote({ ...data, summary: { ...data.summary, unknownTokenRequestCounts: { ...known, cacheWrite: 3 } }, costSummary: { ...data.costSummary!, unknownCostRequestCount: 0 } })).toBeNull();
+  });
+
+  it("标出汇总和明细的估算，极小金额保留正值，历史来源不冒充实付", () => {
+    const row = { ...data.rows[0], status: "success" as const, costAmount: 0.000001, costCurrency: "USD" as const, costProvenance: { version: 1 as const, basis: "estimated" as const, reason: null, pricingSnapshot: null } };
+    const running = { ...row, activityId: "pending", status: "running" as const, costAmount: null, costProvenance: undefined };
+    render(<UsageStatisticsPage activitySnapshot={{ ...data, rows: [row, running], costSummary: { ...data.costSummary!, estimatedRequestCount: 1 } }} />);
+    expect(metric("费用")).toHaveTextContent("含估算");
+    const table = screen.getByRole("table", { name: "请求明细" });
+    expect(table).toHaveTextContent("估算 <$0.001");
+    expect(table).toHaveTextContent("待返回");
+    expect(costDetail({ ...row, costProvenance: undefined, historicalUnverified: true })?.note).toContain("未验证");
+    const pricingSnapshot = { rates: { input: 1, cacheRead: null, cacheWrite: null, output: 0 }, referenceModel: "gpt-6-astra" } as ModelPricingSnapshot;
+    const detail = costDetail({ ...row, costProvenance: { ...row.costProvenance, pricingSnapshot }, tokens: { ...row.tokens, inputTokens: 1 } });
+    expect(detail?.rows).toContainEqual(["输入", "<$0.0001"]);
+    expect(detail?.total).toEqual(["合计", "<$0.0001"]);
+    expect(detail?.note).toContain("gpt-6-astra");
+    const cny = { ...row, costAmount: 1, costProvenance: { ...row.costProvenance, pricingSnapshot: { ...pricingSnapshot, currency: "CNY", rates: { ...pricingSnapshot.rates, input: 7.2 } } as unknown as ModelPricingSnapshot }, tokens: { ...row.tokens, inputTokens: 1_000_000 } };
+    expect(costDetail(cny)?.rows).toContainEqual(["输入", "$1.0000"]);
+    expect(priceDetail(cny)?.rows).toContainEqual(["输入", "$1.00 / 1M"]);
   });
 
   it("费用明细把 1 小时缓存写入单列，按输入价 2 倍计", () => {
