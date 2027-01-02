@@ -5,7 +5,7 @@ import { countableRunSql } from "./usage-rollups.js";
 const enabled = new WeakSet<ProjectionDatabase>();
 export function enableUsageBatchWrites(db: DatabaseSync): void { enabled.add(db); }
 const dimensions = ["kind", "status", "model", "provider_id", "connection_id", "purpose", "cost_currency", "historical_unverified", "input_tokens_unknown", "output_tokens_unknown", "cache_read_tokens_unknown", "cache_write_tokens_unknown", "reasoning_tokens_unknown", "total_tokens_unknown"];
-const measures = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "total_tokens", "duration_ms", "cost_usd", "cost_amount", "ttft_ms", "ttft_samples", "decode_ms", "decode_tokens", "retries"];
+const measures = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "total_tokens", "duration_ms", "cost_usd", "cost_amount", "ttft_ms", "ttft_samples", "decode_ms", "decode_tokens", "retries", "estimated_count"];
 /** The caller owns the transaction. Bulk inserts update the same derived tables
  * once per group instead of executing nine activity triggers per inserted row.
  * Deletes continue through the normal triggers, including replacement/retries. */

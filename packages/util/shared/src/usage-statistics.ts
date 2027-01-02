@@ -176,6 +176,8 @@ export type UsageCostSummary = {
   knownCostRequestCount: number;
   unknownCostRequestCount: number;
   unverifiedHistoricalRequestCount: number;
+  /** 已包含在已知金额中的估算次数。旧 Host 可以缺省。 */
+  estimatedRequestCount?: number;
 };
 export type UsageActivityAggregate = {
   key: string;
@@ -271,6 +273,7 @@ export type UsageSubagentRow = {
   costUsd: number;
   /** 有明确美元费用的请求数，包含显式零。旧 Host 不提供。 */
   knownCostRequestCount?: number;
+  estimatedRequestCount?: number;
 };
 
 export type UsageAuxiliaryRow = {
@@ -281,6 +284,7 @@ export type UsageAuxiliaryRow = {
   costUsd: number;
   /** 有明确美元费用的请求数，包含显式零。旧 Host 不提供。 */
   knownCostRequestCount?: number;
+  estimatedRequestCount?: number;
 };
 export type UsageActivitySnapshot = {
   readModel?: UsageReadModelInfo;

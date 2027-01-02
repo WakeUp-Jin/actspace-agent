@@ -16,11 +16,12 @@ import type { DatabaseSync } from "node:sqlite";
  * v18 statistics redesign: request TTFT / decode time, auxiliary purpose dimension, retries,
  *     no tool rows in usage_activity, slimmed Harness tables (see front-统计页规范.md §5);
  * v19 adds harness_run (one row per agent-service run: duration and outcome) for the Space statistics tab.
- * v20 records the execution service of each tool call. */
+ * v20 records the execution service of each tool call;
+ * v21 rebuilds missing request costs and estimated counts from immutable usage. */
 export function createReadModelSchema(db: DatabaseSync): void {
   db.exec(`
     PRAGMA application_id = 0x41555332;
-    PRAGMA user_version = 20;
+    PRAGMA user_version = 21;
     CREATE TABLE IF NOT EXISTS usage_write_mode(batching INTEGER NOT NULL) STRICT;
     INSERT INTO usage_write_mode SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM usage_write_mode);
     CREATE TABLE IF NOT EXISTS session_catalog (
@@ -94,6 +95,7 @@ export function createReadModelSchema(db: DatabaseSync): void {
       cost_amount REAL,
       cost_currency TEXT,
       historical_unverified INTEGER NOT NULL,
+      estimated_count INTEGER NOT NULL DEFAULT 0,
       row_json TEXT NOT NULL,
       FOREIGN KEY (session_id) REFERENCES session_catalog(session_id) ON DELETE CASCADE
     ) STRICT;

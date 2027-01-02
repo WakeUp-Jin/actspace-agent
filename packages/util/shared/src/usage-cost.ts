@@ -15,13 +15,13 @@ export function convertUsageCostToUsd(
 
 type UsageRecord = Readonly<Record<string, RuntimeJsonValue>>;
 
-/** 从请求快照投影安装标识。只保留这三个公开字段，旧会话可缺省。 */
+/** 从请求快照投影安装标识。只保留公开身份与可选倍率，旧会话可缺省。 */
 export function requestModelIdentity(value: unknown): RequestModelIdentity | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const { providerId, connectionId, modelKey } = value as Record<string, unknown>;
+  const { providerId, connectionId, modelKey, pricingMultiplier } = value as Record<string, unknown>;
   if (typeof providerId !== "string" || !providerId || typeof connectionId !== "string" || !connectionId ||
       typeof modelKey !== "string" || !modelKey) return;
-  return { providerId, connectionId, modelKey };
+  return { providerId, connectionId, modelKey, ...(typeof pricingMultiplier === "number" && Number.isFinite(pricingMultiplier) && pricingMultiplier >= 0 ? { pricingMultiplier } : {}) };
 }
 
 const nonNegative = (value: RuntimeJsonValue | undefined): number | null => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : null;
@@ -40,7 +40,7 @@ export function usageActivityTokens(usage: UsageRecord): UsageActivityTokens {
 
 /** 日志里一份 usage 记录 → 用量明细的花费（统一折成美元）；口径不明时记为 unavailable。 */
 export function usageActivityCost(usage: UsageRecord): Pick<UsageActivityRow, "costUsd" | "costBasis" | "costAmount" | "costCurrency" | "costProvenance" | "historicalUnverified"> {
-  const cost = nonNegative(usage.cost);
+  const cost = typeof usage.cost === "number" && usage.cost >= 0 && Number.isFinite(usage.cost) ? usage.cost : null;
   const currency = typeof usage.costCurrency === "string" && usage.costCurrency ? usage.costCurrency.toUpperCase() : undefined;
   const raw = usage.costProvenance !== null && typeof usage.costProvenance === "object" && !Array.isArray(usage.costProvenance) ? usage.costProvenance as UsageRecord : {};
   const provenance = raw.version === 1 && ["provider-reported", "estimated", "unknown"].includes(String(raw.basis)) ? raw as unknown as NonNullable<UsageActivityRow["costProvenance"]> : undefined;

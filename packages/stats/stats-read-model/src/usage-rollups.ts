@@ -4,7 +4,7 @@ import { prepare } from "./usage-sql.js";
 // Hourly global aggregates keep the normal Usage overview independent of the
 // number of activity rows. Session/text searches keep the exact detail path.
 const dimensions = ["kind", "status", "model", "provider_id", "connection_id", "purpose", "cost_currency", "historical_unverified", "input_tokens_unknown", "output_tokens_unknown", "cache_read_tokens_unknown", "cache_write_tokens_unknown", "reasoning_tokens_unknown", "total_tokens_unknown"];
-const measures = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "total_tokens", "duration_ms", "cost_usd", "cost_amount", "ttft_ms", "ttft_samples", "decode_ms", "decode_tokens", "retries"];
+const measures = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "total_tokens", "duration_ms", "cost_usd", "cost_amount", "ttft_ms", "ttft_samples", "decode_ms", "decode_tokens", "retries", "estimated_count"];
 const fields = ["group_key", "started_at", ...dimensions, ...measures, "metric_count"];
 const hour = (alias: string) => `substr(${alias}.started_at,1,13)||':00:00.000Z'`;
 const key = (alias: string) => `json_array(${hour(alias)},${dimensions.map(name => `${alias}.${name}`).join(",")},${alias}.cost_amount IS NULL,${alias}.cost_usd IS NULL)`;

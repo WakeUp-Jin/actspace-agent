@@ -1,4 +1,4 @@
-import { cacheWrite1hRate, type UsageActivityAggregate, type UsageActivityRow, type UsageActivitySnapshot, type UsageAuxiliaryPurpose, type UsageSeries, type UsageStatisticsRange } from "@actspace/shared";
+import { cacheWrite1hRate, CNY_PER_USD, type UsageCostSummary, type UsageActivityAggregate, type UsageActivityRow, type UsageActivitySnapshot, type UsageAuxiliaryPurpose, type UsageSeries, type UsageStatisticsRange } from "@actspace/shared";
 import type { DonutSegment, HoverDetail } from "../stats/stats-ui";
 import { DASH, average, fmtDuration, fmtInt, fmtTokens, fmtUsd, ratio } from "../stats/stats-format";
 import { billedInputTokens, formatCacheHitPercent } from "../composer/composer-stats";
@@ -18,7 +18,7 @@ export const PURPOSE_LABEL: Record<UsageAuxiliaryPurpose, string> = {
 /** 程序名后面能跟子命令统计的程序（与主进程 BASH_SUBCOMMAND_PROGRAMS 一致）。 */
 export const SUBCOMMAND_PROGRAMS = new Set(["git", "pnpm", "npm", "yarn", "cargo", "go", "gh", "docker"]);
 
-type GroupCost = { costUsd: number; knownCostRequestCount?: number; calls: number };
+type GroupCost = { costUsd: number; estimatedRequestCount?: number; knownCostRequestCount?: number; calls: number };
 
 /** Older Hosts supplied only a sum. Without a priced request a zero sum is ambiguous. */
 function pricedCount(row: GroupCost): number {
@@ -28,13 +28,13 @@ function pricedCount(row: GroupCost): number {
 export function rowCost(row: GroupCost, perRequest = false): string {
   const count = pricedCount(row);
   if (!count) return perRequest ? DASH : "费用未知";
-  return perRequest ? fmtUsd(average(row.costUsd, count), true) : fmtUsd(row.costUsd);
+  return perRequest ? fmtUsd(average(row.costUsd, count), true) : costTotal(row);
 }
 
 export function groupCost(rows?: readonly GroupCost[]): string {
   if (!rows?.length) return DASH;
   if (!rows.some(pricedCount)) return "费用未知";
-  return fmtUsd(rows.reduce((sum, row) => sum + row.costUsd, 0));
+  return costTotal({ costUsd: rows.reduce((sum, row) => sum + row.costUsd, 0), estimatedRequestCount: rows.reduce((sum, row) => sum + (row.estimatedRequestCount ?? 0), 0) });
 }
 
 /** 系列色：6 类上下文色 + info，按顺序循环。 */
@@ -166,15 +166,30 @@ export function trendModel(series: UsageSeries, metric: TrendMetric) {
 
 // ---------------------------------------------------------------- 请求明细悬停卡
 
-const per1M = (value: number | null | undefined) => (value == null ? DASH : `$${value.toFixed(2)} / 1M`);
+export const costTotal = (cost: Pick<UsageCostSummary, "costUsd" | "estimatedRequestCount">) => `${fmtUsd(cost.costUsd)}${cost.estimatedRequestCount ? " 含估算" : ""}`;
+const detailUsd = (value: number) => value > 0 && value < 0.0001 ? "<$0.0001" : `$${value.toFixed(4)}`;
+const usdFactor = (currency: string) => currency === "CNY" ? 1 / CNY_PER_USD : 1;
+
+function estimateNote(row: UsageActivityRow): string {
+  const snapshot = row.costProvenance?.pricingSnapshot;
+  const source = snapshot?.strategy === "catalog-median" ? "低置信估算，参考 models.dev 付费文本模型单价中位数"
+    : snapshot?.referenceModel ? `估算参考 ${snapshot.source} 的 ${snapshot.referenceModel}`
+    : snapshot ? "按请求单价估算" : "估算费用，未记录单价";
+  return [source, snapshot?.unsupportedBilling && "仅计基础 Token 费", row.costProvenance?.reason === "cache-at-input-rate" && "缺失的缓存价按输入价估算"].filter(Boolean).join("，");
+}
 
 export function priceDetail(row: UsageActivityRow): HoverDetail | null {
   const pricing = row.costProvenance?.pricingSnapshot;
   if (!pricing) return { title: row.model ?? "未知模型", mono: true, rows: [], note: "暂无单价" };
+  const per1M = (rate: number | null) => {
+    if (rate == null) return DASH;
+    const usd = rate * usdFactor(pricing.currency);
+    return `${usd > 0 && usd < 0.01 ? detailUsd(usd) : fmtUsd(usd)} / 1M`;
+  };
   return {
     title: row.model ?? pricing.apiModel, mono: true,
     rows: [["缓存读取", per1M(pricing.rates.cacheRead)], ...(pricing.rates.cacheWrite != null ? [["缓存写入", per1M(pricing.rates.cacheWrite)] as const] : []), ["输入", per1M(pricing.rates.input)], ["输出", per1M(pricing.rates.output)]],
-    note: "单价来自模型配置；费用按请求发生时的单价算。",
+    note: row.costProvenance?.basis === "estimated" ? estimateNote(row) : "请求时记录的参考单价",
   };
 }
 
@@ -208,16 +223,21 @@ export function tokenDetail(tokens: { inputTokens: number | null; outputTokens: 
 export function costDetail(row: UsageActivityRow): HoverDetail | null {
   const pricing = row.costProvenance?.pricingSnapshot;
   if (row.costAmount == null || row.costCurrency !== "USD") return null;
-  if (!pricing || row.costProvenance?.basis === "provider-reported") return { title: "费用明细", rows: [], total: ["合计", fmtUsd(row.costAmount, true)], note: "费用由服务商返回。" };
+  const total = ["合计", detailUsd(row.costAmount)] as const;
+  if (!pricing || row.costProvenance?.basis !== "estimated") {
+    const note = row.costProvenance?.basis === "provider-reported" ? "费用由服务商返回。"
+      : row.costProvenance?.basis === "estimated" ? estimateNote(row) : "历史费用来源未验证";
+    return { title: "费用明细", rows: [], total, note };
+  }
   const parts: (readonly [string, string])[] = [];
-  const add = (label: string, tokens: number | null, rate: number | null) => { if (tokens && rate != null) parts.push([label, `$${((tokens * rate) / 1e6).toFixed(4)}`]); };
+  const add = (label: string, tokens: number | null, rate: number | null) => { if (tokens && rate != null) parts.push([label, detailUsd(tokens * rate * usdFactor(pricing.currency) / 1e6)]); };
   add("缓存读取", row.tokens.cacheReadTokens, pricing.rates.cacheRead);
   const longWrite = Math.min(row.tokens.cacheWrite1hTokens ?? 0, row.tokens.cacheWriteTokens ?? 0);
   add(longWrite > 0 ? "缓存写入（5 分钟）" : "缓存写入", (row.tokens.cacheWriteTokens ?? 0) - longWrite, pricing.rates.cacheWrite);
   add("缓存写入（1 小时）", longWrite, cacheWrite1hRate(pricing.rates));
   add("输入", row.tokens.inputTokens, pricing.rates.input);
   add("输出", row.tokens.outputTokens, pricing.rates.output);
-  return { title: "费用明细", rows: parts, total: ["合计", `$${row.costAmount.toFixed(4)}`] };
+  return { title: "费用明细", rows: parts, total, note: estimateNote(row) };
 }
 
 export function modelTokenDetail(model: UsageActivityAggregate): HoverDetail {
@@ -230,7 +250,7 @@ export function modelCostDetail(model: UsageActivityAggregate): HoverDetail | nu
   return {
     title: "费用明细",
     rows: [["已知费用的请求", `${fmtInt(cost.knownCostRequestCount)} 次`], ["费用未知的请求", `${fmtInt(cost.unknownCostRequestCount)} 次`], ["平均每次", fmtUsd(average(cost.costUsd, cost.knownCostRequestCount), true)]],
-    total: ["合计", fmtUsd(cost.costUsd)],
+    total: ["合计", costTotal(cost)],
     note: cost.unverifiedHistoricalRequestCount ? "包含来源未验证的历史记录。" : undefined,
   };
 }
