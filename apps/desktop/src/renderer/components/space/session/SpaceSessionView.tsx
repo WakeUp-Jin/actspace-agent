@@ -30,6 +30,7 @@ import { spaceRightPanel } from "../model/space-right-panel";
 import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session-styles";
 import { createOpenStore, OpenStoreContext } from "./open-state";
 import { CurrentActivity, RunningTail } from "./RunningTail";
+import { useRestoreSpacePrompt } from "./use-restore-space-prompt";
 import { StreamItems, type StreamContext } from "./SpaceStream";
 import { buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, topLevelKey, type TrafficItem, type TurnCache, type ViewItem } from "./space-timeline";
 import { sameList, sameMap, useSameValue } from "./use-same-value";
@@ -234,9 +235,10 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
       || (message.id !== last.id && message.id !== last.id + ":live")) return undefined;
     return { store: runtime.liveRuns, sessionId, group: live.tailGroup, message };
   }, [message, last, live.tailGroup, runtime.liveRuns, sessionId]);
+  const restorePrompt = useRestoreSpacePrompt(runtime, info, archived, live.isStreaming);
   const streamContext = useMemo(
-    () => ({ spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, received: receivedBodies, sent: sentBodies, retryReply, liveTail }),
-    [spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, receivedBodies, sentBodies, retryReply, liveTail],
+    () => ({ spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, received: receivedBodies, sent: sentBodies, retryReply, restorePrompt, liveTail }),
+    [spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, receivedBodies, sentBodies, retryReply, restorePrompt, liveTail],
   );
   const current = lastTurnId ? entries.get(lastTurnId) : undefined;
   const running = (ownStatus === "working" || live.isStreaming) && !awaitingDecision && !live.isAborting && !current?.pendingDecision;

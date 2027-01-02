@@ -120,6 +120,7 @@ export function ResponseAnnotationPill({
                   ) : null}
                 </>
               );
+              if (isDraft && !context) return <li className={ITEM_CLASS} key={annotation.annotationId}>{body}</li>;
               if (isDraft) {
                 return (
                   <li className={ITEM_CLASS} key={annotation.annotationId} onPointerEnter={activate} onFocus={activate}>
