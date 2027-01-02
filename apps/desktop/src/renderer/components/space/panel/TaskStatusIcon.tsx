@@ -1,38 +1,65 @@
-import { Circle, CircleCheck, CircleDashed, CircleX, Hourglass } from "lucide-react";
 import type { BoardTaskStatus } from "@actspace/shared";
 import { cn } from "../../ui/cn";
 import { TASK_STATUS_LABEL } from "../model/space-selectors";
 
+/** 只有在做的和卡住的带颜色；做完的回到灰色，一列里不抢没做完的。 */
 const TONE_CLASS: Record<BoardTaskStatus, string> = {
-  planned: "text-text-faint",
+  planned: "text-text-subtle",
   assigned: "text-text-faint",
   "in-progress": "text-operational",
-  done: "text-operational",
+  done: "text-text-subtle",
   blocked: "text-warning",
-  cancelled: "text-text-faint",
+  cancelled: "text-text-subtle",
 };
 
-/** 进行中：圆环加半圆填充（lucide 里没有现成的）。 */
-function HalfCircle() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 6a6 6 0 0 1 0 12z" fill="currentColor" stroke="none" />
-    </svg>
-  );
+function Glyph({ status }: { status: BoardTaskStatus }) {
+  switch (status) {
+    case "planned":
+      return <circle cx="12" cy="12" r="9" strokeDasharray="0.01 4.7" />;
+    case "assigned":
+      return <circle cx="12" cy="12" r="9" />;
+    case "in-progress":
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 6.45a5.55 5.55 0 0 1 0 11.1z" fill="currentColor" stroke="none" />
+        </>
+      );
+    case "done":
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="m7.95 12.3 2.85 2.85 5.25-5.85" />
+        </>
+      );
+    case "blocked":
+      return (
+        <>
+          <circle cx="12" cy="12" r="10.1" fill="currentColor" stroke="none" />
+          <path d="M9.45 8.25v7.5M14.55 8.25v7.5" className="stroke-surface" />
+        </>
+      );
+    case "cancelled":
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="m9 9 6 6M15 9l-6 6" />
+        </>
+      );
+  }
 }
 
-/** 任务状态图标（规范 10.2）：待派点线圈、已派虚线圈、进行中半圆填充、做完勾圈、卡住沙漏、取消叉圈。 */
-export function TaskStatusIcon({ status }: { status: BoardTaskStatus }) {
+/**
+ * 任务状态图标（规范 10.2）：同一个圆，从空到满。待派点线圈、已派实线圈、进行中半满、做完勾圈、
+ * 卡住实心圆里两道竖线、取消叉圈。画法和 lucide 一样（24 的画布、2 的线宽），和旁边的图标一样粗。
+ */
+export function TaskStatusIcon({ status, className }: { status: BoardTaskStatus; className?: string }) {
   const label = TASK_STATUS_LABEL[status];
   return (
-    <span role="img" aria-label={label} title={label} className={cn("inline-grid place-items-center", TONE_CLASS[status])}>
-      {status === "planned" ? <Circle size={16} strokeDasharray="0.5 4.2" /> : null}
-      {status === "assigned" ? <CircleDashed size={16} /> : null}
-      {status === "in-progress" ? <HalfCircle /> : null}
-      {status === "done" ? <CircleCheck size={16} /> : null}
-      {status === "blocked" ? <Hourglass size={16} /> : null}
-      {status === "cancelled" ? <CircleX size={16} /> : null}
+    <span role="img" aria-label={label} title={label} className={cn("inline-grid size-3.5 shrink-0 place-items-center", TONE_CLASS[status], className)}>
+      <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" className="stroke-2" aria-hidden="true">
+        <Glyph status={status} />
+      </svg>
     </span>
   );
 }

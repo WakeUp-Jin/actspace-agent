@@ -8,6 +8,7 @@ import type { TabKey } from "../model/space-selectors";
 import { useSourceDefinitions } from "../settings/source-meta";
 import { useSessionModels } from "../session/use-session-models";
 import { LoadingNote } from "../roster/LoadNotice";
+import { BOARD_STATUS_FILL } from "./BoardStatusBar";
 import { gatePanel } from "./panel-gate";
 import {
   agentRows, boardHeadRight, boardMemberText, boardSegments, mergeBoardMembers, messageRows, modelRows, sinceLine,
@@ -16,14 +17,8 @@ import {
 import { useSpaceStats, type StatsState } from "./use-space-stats";
 import { cn } from "../../ui/cn";
 
-const SEGMENT_CLASS: Record<BoardTaskStatus, string> = {
-  done: "bg-operational",
-  "in-progress": "bg-info",
-  assigned: "bg-text-faint/60",
-  planned: "bg-text-faint/30",
-  blocked: "bg-warning",
-  cancelled: "bg-line-strong",
-};
+/** 和看板上的分布条同一套颜色；取消的只在统计里出现，画成空心。 */
+const SEGMENT_CLASS: Record<BoardTaskStatus, string> = { ...BOARD_STATUS_FILL, cancelled: "border border-line-strong" };
 
 function Section({ title, right, children }: { title: string; right?: string; children?: ReactNode }) {
   return (
