@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { changedPlan, fullPlan, readWorkspace, relatedScriptTests, removedCases, removedTests, scriptUnits, selectedPlan, staleBuilds } from "../test-scope.mjs";
+import { changedFiles, changedPlan, fullPlan, readWorkspace, relatedScriptTests, removedCases, removedTests, scriptUnits, selectedPlan, staleBuilds } from "../test-scope.mjs";
 
 const testScripts = "pnpm check:a && pnpm check:b && node scripts/run-script-tests.mjs";
 const pkg = (name, dir, dependencies = [], script = "vitest run") => ({ name, dir, test: script, dependencies });
@@ -70,6 +70,9 @@ test("删掉的测试会被点名：整个文件、少了的用例；挪了位�
   const dir = "packages/a/leaf/src/test";
   try {
     git("init", "--quiet");
+    git("config", "core.quotePath", "true");
+    write("docs/某项 设计.md", "old");
+    write("apps/top/src/move.ts", "export const name = 1;");
     write(`${dir}/gone.test.ts`, 'it("a", () => {});');
     write(`${dir}/fewer.test.ts`, 'it("stays", () => {});\nit("dropped", () => {});');
     write(`${dir}/moved.test.ts`, 'it("moved", () => {});');
@@ -82,6 +85,10 @@ test("删掉的测试会被点名：整个文件、少了的用例；挪了位�
     write("packages/a/leaf/tests/moved.test.ts", 'it("moved", () => {});');
     write(`${dir}/new.test.ts`, 'it("new", () => {});');
     const files = [`${dir}/fewer.test.ts`, `${dir}/gone.test.ts`, `${dir}/moved.test.ts`, `${dir}/new.test.ts`, "packages/a/leaf/tests/moved.test.ts"];
+    git("mv", "apps/top/src/move.ts", "docs/move.md");
+    write("docs/某项 设计.md", "new");
+    write("apps/top/src/会话.ts", "export {}");
+    assert.deepEqual(changedFiles(root, base).files, [...files, "docs/某项 设计.md", "apps/top/src/会话.ts", "apps/top/src/move.ts", "docs/move.md"].sort());
     const removed = removedTests(root, base, files);
     assert.deepEqual(removed, [{ file: `${dir}/fewer.test.ts`, cases: ["dropped"] }, { file: `${dir}/gone.test.ts`, cases: null }]);
     const plan = changedPlan({ workspace, testScripts, scriptTests, files, removed });
@@ -180,4 +187,10 @@ test("读到的工作区和 pnpm 递归跑测试的范围一致", () => {
   assert.equal(desktop.dir, "apps/desktop");
   assert.ok(desktop.dependencies.includes("@actspace/shared"));
   assert.equal(desktop.dependencies.every((name) => real.some((entry) => entry.name === name)), true);
+});
+
+test("脚本文件名需要转义时由测试入口枚举，避免拼进命令或漏跑", () => {
+  const file = "scripts/test/改动 范围.test.mjs";
+  const plan = changedPlan({ workspace, testScripts, files: [file], scriptTests: [{ file, source: "" }] });
+  assert.equal(commands(plan).at(-1), "node scripts/run-script-tests.mjs");
 });

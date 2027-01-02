@@ -166,6 +166,14 @@ macOS 上，若[覆盖率路径测试](../../../scripts/test/run-tests.test.mjs)
 
 Vitest 把转译结果缓存在仓库根目录的 `node_modules/.vitest-cache`，CI 上这个目录每次都是空的。在本机量用时、复现 CI 上的超时，或者怀疑读到旧的转译结果时，先删掉它：`rm -rf node_modules/.vitest-cache`。只想这一次不用它，设环境变量 `VITEST_FS_MODULE_CACHE=false`。原因见 `docs/learnings/2026-11/vitest-shard-count-moves-lazy-cold-load.md`。
 
+### 提交前预检
+
+`pnpm test:preflight --list` 列出将运行的命令、改动测试范围及留给 CI 的检查。`pnpm test:preflight` 实际执行。两者都支持 `--base <分支或提交>`。普通文档跑仓库基础检查，工程改动会先检查构建图和契约，再编译依赖及 Electron，随后复用 `test:changed`。构建失败时停止，避免测试旧产物。独立检查失败会继续，最终返回非零。
+
+- Space、会话、输入区、授权弹层按路径追加 Chrome 布局测试，样式和浏览器脚本变动覆盖全部布局场景。渲染端改动另跑 axe，Linux x64 还跑截图比对。需要本机 Chrome 和与 CI 一致的 Chromium，后者用 `pnpm --filter @actspace/desktop exec playwright-core install chromium-headless-shell` 安装。
+- 主进程、外部引擎和桌面客户端改动追加桌面依赖与启动测量。需要能启动 Electron 的桌面环境，预算只在 Linux 判定。
+- 本机预检不修改 CI 的选测范围。仍需查看其他平台、原生回归及打包结果。
+
 涉及发布时再追加：
 
 ```sh
